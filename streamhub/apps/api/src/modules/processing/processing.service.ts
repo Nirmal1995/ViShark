@@ -96,6 +96,15 @@ export function createProcessingService(deps: {
           failureReason: null,
         });
         if (changed) {
+          logger.info(
+            {
+              event: 'transcode.ready',
+              videoId,
+              renditions: result.renditions.map((r) => r.name),
+              durationSeconds: result.durationSeconds,
+            },
+            'video ready',
+          );
           await auditSystem({
             action: 'video.processing_ready',
             targetType: 'video',
@@ -111,6 +120,10 @@ export function createProcessingService(deps: {
       case 'failed': {
         const changed = await transition(videoId, 'FAILED', { failureReason: result.reason });
         if (changed) {
+          logger.warn(
+            { event: 'transcode.failed', videoId, reason: result.reason },
+            'video processing failed',
+          );
           await auditSystem({
             action: 'video.processing_failed',
             targetType: 'video',
