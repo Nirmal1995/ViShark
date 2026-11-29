@@ -24,6 +24,11 @@ function fakeEcs(opts: { running?: number; spotFails?: boolean; throws?: boolean
       const input = command.input as Record<string, unknown>;
       calls.push({ name, input });
       if (command instanceof ListTasksCommand) {
+        // The real API's rule: startedBy must be the only filter.
+        const filters = ['family', 'serviceName', 'containerInstance', 'desiredStatus'];
+        if (input.startedBy && filters.some((f) => input[f] !== undefined)) {
+          return Promise.reject(new Error('cannot specify startedBy with other arguments'));
+        }
         return Promise.resolve({
           taskArns: Array.from({ length: opts.running ?? 0 }, (_, i) => `arn:task/${i}`),
         });
@@ -47,12 +52,7 @@ describe('ECS worker launcher', () => {
     const { ecs, calls } = fakeEcs();
     await createEcsLauncher({ config, logger: silentLogger, ecs }).ensureRunning(3);
     expect(calls.map((c) => c.name)).toEqual(['ListTasksCommand', 'RunTaskCommand']);
-    expect(calls[0]!.input).toMatchObject({
-      cluster: 'streamhub-dev',
-      family: 'streamhub-worker',
-      startedBy: 'streamhub-api',
-      desiredStatus: 'RUNNING',
-    });
+    expect(calls[0]!.input).toEqual({ cluster: 'streamhub-dev', startedBy: 'streamhub-api' });
     expect(calls[1]!.input).toMatchObject({
       taskDefinition: 'streamhub-worker',
       capacityProviderStrategy: [{ capacityProvider: 'FARGATE_SPOT', weight: 1 }],
