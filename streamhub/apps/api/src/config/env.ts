@@ -60,6 +60,9 @@ const envSchema = z
 
     // Browser origin of the web app. State-changing requests must come from here.
     WEB_ORIGIN: z.url({ protocol: /^https?$/ }).default('http://localhost:5273'),
+    // The web app's build (apps/web/dist). Set in the image; locally the Vite
+    // dev server serves the app instead and this stays unset (ADR-050).
+    WEB_APP_DIR: z.string().min(1).optional(),
     // Extra trusted origins, comma separated (for example Swagger UI on the API port in development).
     CSRF_EXTRA_TRUSTED_ORIGINS: originList.default([]),
 
@@ -108,6 +111,10 @@ const envSchema = z
     AUTH_MFA_FAILURE_LIMIT: z.coerce.number().int().min(1).default(10),
     AUTH_MFA_FAILURE_WINDOW_SECONDS: z.coerce.number().int().min(1).default(900),
 
+    // smtp: Mailpit locally (or any SMTP relay). ses: Amazon SES API with the
+    // instance or task role, so there is no SMTP password anywhere (ADR-050).
+    MAIL_TRANSPORT: z.enum(['smtp', 'ses']).default('smtp'),
+    SES_REGION: z.string().min(1).optional(),
     SMTP_HOST: z.string().min(1).default('127.0.0.1'),
     SMTP_PORT: port.default(1025),
     SMTP_SECURE: booleanFromString.default(false),

@@ -580,3 +580,57 @@ Scope decided by the owner: students only see the courses they are enrolled in; 
 | An administrator invites a teacher and a student; both accept and sign in | pending        |
 | A course with the teacher and the student; the teacher uploads a lesson   | pending        |
 | The student sees and plays only that course's published lessons           | pending        |
+
+## Phase 7d and the domain infrastructure (2026-11-29)
+
+Decided by the owner: Cloudflare (not CloudFront) in front of everything, WordPress on ECS for the root domain, the portal on `app.<domain>`, functionality first with basic visuals. Design: ADR-050.
+
+### What was built
+
+- Web app `apps/web` (React 19, Vite 8, React Router, hls.js): sign-in with the second-factor step (code or recovery code), accept invitation, forgot and reset password, verify email; my courses; course page with lessons (students see published lessons; teachers and administrators also see drafts and statuses); lesson page with HLS playback, resume and progress saving, expired-URL recovery, previous and next lesson; teachers add lessons, upload straight to S3 in parts with progress, retries and URL refresh, preview, publish and reorder, and see the roster; administrators create, edit and archive courses, assign teachers, enrol and remove students, and invite people, change roles and status and resend invitations from People; account page with password change and two-step verification setup (QR drawn in the browser) for roles that may use it. The CSRF token stays in memory; tokens from email links are read from the URL fragment and removed after use.
+- The API serves the build (`WEB_APP_DIR`, set in the image) with its own CSP and caching; a new build stage in `apps/api/Dockerfile` (source maps are not shipped).
+- Cloudflare Tunnel service in the dev Compose file (profile `tunnel`), enabled by the deploy hook when `/streamhub/dev/CLOUDFLARE_TUNNEL_TOKEN` exists; optional SSM settings `WEB_ORIGIN`, `MAIL_TRANSPORT`, `MAIL_FROM`, all validated by the hook.
+- SES mailer (`MAIL_TRANSPORT=ses`, SESv2 `SendEmail`, role credentials) and an IAM statement limited to the domain's sender addresses.
+- WordPress on ECS: task definition (WordPress 7.1 on PHP 8.3 and `cloudflared`, ARM), execution and task role policies, bucket CORS for the app origin; runbook steps 12 (domain and app tunnel), 13 (WordPress: security groups, EFS, RDS, database user, tunnel, Access, roles, service, install) and 14 (SES).
+
+### Validation done in the assistant sandbox
+
+- `pnpm check`: typecheck, lint (now with the React hooks rules), format, unit tests (shared 32, contracts 30, web 21, worker 13, API 147). New: web client (CSRF header only on writes, query strings, error codes, lost session on 401, network errors, validation messages), multipart uploads (part slicing, URL batches of 100, retry and fresh URL after 403, refresh before expiry, give up and cancel, missing ETag), routing (sign-in redirect, second-factor step, student view without administration, admin pages hidden, incomplete invitation link), API web serving (fallback, caching, CSP, `/api` and `/health` untouched, missing files 404) and the SES mailer request.
+- Integration: 168 tests, 165 passing (the same 3 known sandbox gaps).
+- Image build stage rehearsed in a clean copy (`pnpm install --frozen-lockfile --filter "@streamhub/web..."` and the build).
+- Browser run (headless Chrome, Playwright) against the API serving the build, the real worker and local MongoDB, Redis, S3 emulator and a Mailpit stand-in: the administrator signs in (a wrong password shows the generic message), invites a teacher and two students, who activate their accounts from the emailed links (the token leaves the address bar); the administrator creates a course, assigns the teacher and enrols one student; the teacher adds a lesson, uploads the clip from the browser straight to storage, previews it after transcoding and publishes it; the student sees only that course, plays the lesson over HLS and resumes at the saved position after a reload; the other student sees no course and gets "Not found" for the course, the lesson and the admin page. No CSP violations, no passwords or tokens in the logs. Found and fixed on the way: Chrome now reports native HLS support, which failed with the signed segment URLs, so the player uses hls.js wherever Media Source Extensions exist.
+
+### Acceptance criteria
+
+| Criterion                                                                     | Result (owner) |
+| ----------------------------------------------------------------------------- | -------------- |
+| CI green; the deployed image serves the web app                               | pending        |
+| `app.<domain>` reaches the app through the tunnel; audit log shows real IPs   | pending        |
+| Invitation emails arrive through SES with DKIM and SPF passing                | pending        |
+| The browser flow above works on `app.<domain>` (upload, publish, play)        | pending        |
+| `<domain>` serves WordPress through its own tunnel; wp-admin is behind Access | pending        |
+
+## Phase 7e: Terraform for the dev environment (2026-11-29)
+
+Decided by the owner: Terraform instead of the manual runbooks, managing the existing resources too, run by GitHub Actions. Design: ADR-051. Setup: `docs/operations/terraform.md`.
+
+### What was built
+
+- `infra/terraform/bootstrap`: state bucket, GitHub OIDC provider (import), roles `streamhub-terraform-plan` (read only) and `streamhub-terraform-apply` (environment `infra` only); `bootstrap.sh` for CloudShell, which moves its own state into the bucket.
+- `infra/terraform/envs/dev`: 48 imports (ECR repositories and lifecycle policies, the three buckets and their settings, the pipeline, server, CodeDeploy and worker roles, both security groups, the server and its Elastic IP, CodeDeploy, the cluster and its capacity providers, the worker log group, the existing SSM settings) and the new parts: Cloudflare zone, settings, two tunnels, DNS, Access; SES with DKIM, SPF and DMARC; WordPress (security groups, EFS, RDS with a write-only password, roles, task, Spot service); `WEB_ORIGIN`, `MAIL_*` and the tunnel token in SSM.
+- Workflow `Terraform (dev)`: plan on pull requests, plan plus reviewed apply on main, summary table and plan on the run page, provider lock file shown on the first run; `scripts/ci/terraform.sh` (plan, guard, apply) and `scripts/ci/install-terraform.sh` (signature-checked install).
+- Found on the way: Cloudflare Tunnel connects on port 7844, which the server's security group did not allow outbound; the code adds it (TCP and UDP).
+
+### Validation done in the assistant sandbox
+
+- Terraform cannot be downloaded in the sandbox or on the owner's machine (both proxies block HashiCorp's release and registry hosts), so `terraform fmt`, `validate` and `plan` run for the first time in the pull request. Checked here instead: every file parses (python-hcl2), every reference resolves to a declaration, `=` alignment and multi-line indentation follow `terraform fmt`'s rules, shell scripts pass shellcheck, the workflow is valid YAML, and the summary and guard filters were tested against a sample plan (an import, an update, a create and a replacement: the replacement is caught).
+
+### Acceptance criteria
+
+| Criterion                                                                 | Result (owner) |
+| ------------------------------------------------------------------------- | -------------- |
+| Bootstrap applied from CloudShell; state in S3                            | pending        |
+| PR plan: 48 imports, no replace or delete; lock file committed            | pending        |
+| Reviewed apply on main; name servers set at the registrar                 | pending        |
+| `app.<domain>` and `<domain>` served through their tunnels after redeploy | pending        |
+| A console change shows up as drift in the next plan                       | pending        |

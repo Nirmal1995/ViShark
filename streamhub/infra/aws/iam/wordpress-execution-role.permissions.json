@@ -1,0 +1,20 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "WriteWordPressLogs",
+      "Effect": "Allow",
+      "Action": ["logs:CreateLogStream", "logs:PutLogEvents"],
+      "Resource": "arn:aws:logs:eu-west-1:<ACCOUNT_ID>:log-group:/streamhub/dev/wordpress:*"
+    },
+    {
+      "Sid": "InjectWordPressSecretsOnly",
+      "Effect": "Allow",
+      "Action": "ssm:GetParameters",
+      "Resource": [
+        "arn:aws:ssm:eu-west-1:<ACCOUNT_ID>:parameter/streamhub/dev/wordpress/DB_PASSWORD",
+        "arn:aws:ssm:eu-west-1:<ACCOUNT_ID>:parameter/streamhub/dev/wordpress/TUNNEL_TOKEN"
+      ]
+    }
+  ]
+}

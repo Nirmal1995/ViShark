@@ -1,6 +1,8 @@
 # Runbook: the dev environment and the deploy pipeline on AWS
 
-Builds everything the pipeline in [cicd-github-actions.md](cicd-github-actions.md) deploys to. Region **eu-west-1**. You create each resource yourself in the AWS console; the reasoning for every IAM permission is in the policy's `Sid` and in the design doc.
+Builds everything the pipeline in [cicd-github-actions.md](cicd-github-actions.md) deploys to. Region **eu-west-1**.
+
+> Since ADR-051, Terraform manages these resources ([terraform.md](terraform.md)). Steps 1 to 11 stay here as the explanation of what exists and why, and for the parts Terraform leaves alone: the secrets in step 3 and MongoDB Atlas in step 7. Make changes through Terraform, not the console. You create each resource yourself in the AWS console; the reasoning for every IAM permission is in the policy's `Sid` and in the design doc.
 
 Names used throughout (they appear in the IAM policies, so keep them or change both):
 
@@ -18,6 +20,8 @@ Names used throughout (they appear in the IAM policies, so keep them or change b
 | IAM roles (worker)      | `streamhub-worker-task`, `streamhub-worker-execution` (step 11)           |
 | Security group          | `streamhub-worker` (step 11)                                              |
 | Log group               | `/streamhub/dev/worker` (step 11)                                         |
+| Cloudflare tunnels      | `streamhub-app` (step 12), `streamhub-wordpress` (step 13)                |
+| WordPress               | service `streamhub-wordpress`, RDS `streamhub-wordpress`, EFS (step 13)   |
 | EC2 tags                | `Application=streamhub`, `Environment=dev`                                |
 
 Policy files are in `infra/aws/`. Before pasting one, replace `<ACCOUNT_ID>` with your 12-digit account ID (top-right menu in the console).
@@ -268,6 +272,17 @@ The worker runs as Fargate tasks that the API starts when transcode jobs wait, a
 
 Check it end to end with `scripts/dev/upload-and-play.sh` (Day-to-day below): within about a minute of the upload a task appears in ECS > `streamhub-dev` > Tasks, its logs show in CloudWatch under `/streamhub/dev/worker`, the video becomes READY, playback reports `kind: hls`, and about two minutes later the task stops by itself.
 
+## 12 to 14. Domain, tunnels, WordPress and email: Terraform
+
+These parts are built by Terraform, not by hand: [terraform.md](terraform.md) (ADR-051). Terraform also adopts everything from steps 1 to 11 on its first apply, so later changes to those resources go through Terraform too. What it creates:
+
+- **Cloudflare:** the zone for `<DOMAIN>` (or uses the one you added), HTTPS-only and TLS 1.2 settings, two remotely managed tunnels (`streamhub-app` for `app.<DOMAIN>` to `http://api:4000`; `streamhub-wordpress` for `<DOMAIN>` and `www` to the WordPress task), their DNS records, and Access (email one-time code) in front of `wp-admin`, `wp-login.php` and `/api/docs`.
+- **Dev server:** the tunnel token in `/streamhub/dev/CLOUDFLARE_TUNNEL_TOKEN`, `WEB_ORIGIN`, `MAIL_TRANSPORT` and `MAIL_FROM` in SSM, outbound port 7844 (TCP and UDP, the tunnel's port) on the server's security group, the SES statement on its role, bucket CORS for `https://app.<DOMAIN>`. The next deploy starts `cloudflared` (Compose profile `tunnel`).
+- **WordPress:** security groups (task outbound only; EFS and MySQL only from the task), EFS with an access point (uid 33, transit encryption, IAM authorisation), RDS MySQL 8.4 (`db.t4g.micro`, private, encrypted, deletion protection), the database password (generated during apply and written only to RDS and SSM), the two task roles, the task definition (`infra/aws/ecs/wordpress-task-definition.json`) and the Fargate Spot service.
+- **SES:** the domain identity with DKIM, SPF and DMARC records in Cloudflare.
+
+Still by hand, because no API does it: the registrar's nameservers, the Zero Trust team name, SES production access, and the WordPress installer. [terraform.md](terraform.md) lists them in order.
+
 ## Day-to-day
 
 **Check uploads and playback end to end** (no web app needed): from a Session Manager shell on the server, fetch `scripts/dev/upload-and-play.sh` from the repository and run it with an administrator account and any MP4. It signs in, uploads the file in parts straight to S3 with the pre-signed URLs, completes and verifies the upload, checks a range request (`206`) and prints a signed URL you can open in a browser to watch the video.
@@ -284,7 +299,8 @@ curl -fsSLo course-demo.sh https://raw.githubusercontent.com/Nirmal1995/ViShark/
 bash course-demo.sh admin@example.com ./clip.mp4
 ```
 
+- **Pause WordPress**: see Day to day in [terraform.md](terraform.md) (a change to the ECS service by hand would be undone by the next apply).
 - **Stop the instance** when you are not working (EC2 > Instance state > Stop). Containers restart on boot (`restart: unless-stopped`); a merge while it is stopped fails at the deploy step: start it and re-run the workflow.
 - Redeploy without a code change: Actions > Deploy (dev) > Run workflow.
 - Rotate a secret: update the parameter, then redeploy (the hook rewrites `/etc/streamhub/secrets.env`).
-- Tear everything down: delete the deployment group and application, terminate the instance, release the Elastic IP, delete the ECR repository, empty and delete both buckets, delete the ECS cluster, deregister the task definitions, delete the worker roles, security group, log group and the `streamhub-worker` repository, delete the parameters and the three roles and the OIDC provider, delete the Atlas user and access-list entry.
+- Tear everything down: remove the `prevent_destroy` lines, then run the Terraform workflow with allow-destroy and a change that removes the resources (or `terraform destroy` from CloudShell with the apply role's permissions); afterwards delete the four secrets of step 3, the Atlas user and access-list entry, and finally the bootstrap stack (state bucket, Terraform roles, OIDC provider).

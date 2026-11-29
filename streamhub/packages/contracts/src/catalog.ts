@@ -154,3 +154,9 @@ export const auditLogDtoSchema = z.object({
   ip: z.string().nullable(),
   createdAt: z.string(),
 });
+
+export type PageMeta = z.infer<typeof pageMetaSchema>;
+export type CategoryDto = z.infer<typeof categoryDtoSchema>;
+export type CatalogueVideoDto = z.infer<typeof catalogueVideoDtoSchema>;
+export type AdminVideoDto = z.infer<typeof adminVideoDtoSchema>;
+export type AuditLogDto = z.infer<typeof auditLogDtoSchema>;

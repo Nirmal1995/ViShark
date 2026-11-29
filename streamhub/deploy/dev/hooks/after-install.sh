@@ -43,6 +43,25 @@ for key in S3_BUCKET_MEDIA WORKER_LAUNCHER ECS_CLUSTER ECS_TASK_FAMILY ECS_SUBNE
   [[ "$value" =~ ^[A-Za-z0-9.,_-]+$ ]] || die "${key} contains unexpected characters"
   printf "%s='%s'\n" "$key" "$value" >> "$secrets_tmp"
 done
+# Public address of the web app and the email settings (ADR-050). The web
+# origin decides invitation links and the CSRF check; MAIL_TRANSPORT=ses sends
+# through Amazon SES with the instance role (no SMTP password anywhere).
+web_origin="${params[WEB_ORIGIN]:-}"
+if [ -n "$web_origin" ]; then
+  [[ "$web_origin" =~ ^https://[a-z0-9.-]+$ ]] || die "WEB_ORIGIN must look like https://app.example.com"
+  printf "WEB_ORIGIN='%s'\n" "$web_origin" >> "$secrets_tmp"
+fi
+mail_transport="${params[MAIL_TRANSPORT]:-}"
+if [ -n "$mail_transport" ]; then
+  [[ "$mail_transport" =~ ^(smtp|ses)$ ]] || die "MAIL_TRANSPORT must be smtp or ses"
+  printf "MAIL_TRANSPORT='%s'\n" "$mail_transport" >> "$secrets_tmp"
+fi
+mail_from="${params[MAIL_FROM]:-}"
+if [ -n "$mail_from" ]; then
+  [[ "$mail_from" =~ ^[A-Za-z0-9\ ._-]*\ ?\<?[A-Za-z0-9._%+-]+@[a-z0-9.-]+\>?$ ]] ||
+    die "MAIL_FROM must look like: StreamHub <no-reply@example.com>"
+  printf "MAIL_FROM='%s'\n" "$mail_from" >> "$secrets_tmp"
+fi
 redis_password="${params[REDIS_PASSWORD]}"
 [[ "$redis_password" =~ ^[A-Za-z0-9]{32,}$ ]] || die "REDIS_PASSWORD must be at least 32 letters or digits"
 printf "REDIS_URL='redis://:%s@redis:6379/0'\n" "$redis_password" >> "$secrets_tmp"
@@ -59,6 +78,21 @@ appendonly yes
 CONF
 chown 999:999 "$RUNTIME_DIR/redis.conf"
 chmod 0400 "$RUNTIME_DIR/redis.conf"
+
+# Cloudflare Tunnel token: its own file, read only by the cloudflared
+# container. Present: the "tunnel" profile runs it (lib.sh). Removed from SSM:
+# the file goes too, and the next start leaves the tunnel out.
+tunnel_token="${params[CLOUDFLARE_TUNNEL_TOKEN]:-}"
+if [ -n "$tunnel_token" ]; then
+  [[ "$tunnel_token" =~ ^[A-Za-z0-9+/=_-]{40,}$ ]] || die "CLOUDFLARE_TUNNEL_TOKEN looks malformed"
+  printf 'TUNNEL_TOKEN=%s\n' "$tunnel_token" > "$RUNTIME_DIR/tunnel.env"
+  chmod 0400 "$RUNTIME_DIR/tunnel.env"
+  COMPOSE+=(--profile tunnel)
+  log "cloudflare tunnel enabled"
+else
+  rm -f "$RUNTIME_DIR/tunnel.env"
+fi
+unset tunnel_token
 log "secrets written to $RUNTIME_DIR (root only)"
 
 # Redis listens on the instance's private address too, so Fargate worker

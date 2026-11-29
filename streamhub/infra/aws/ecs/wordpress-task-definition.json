@@ -1,0 +1,122 @@
+{
+  "family": "streamhub-wordpress",
+  "taskRoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/streamhub-wordpress-task",
+  "executionRoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/streamhub-wordpress-execution",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+  "cpu": "256",
+  "memory": "1024",
+  "runtimePlatform": {
+    "operatingSystemFamily": "LINUX",
+    "cpuArchitecture": "ARM64"
+  },
+  "containerDefinitions": [
+    {
+      "name": "wordpress",
+      "image": "wordpress:7.1.4-php8.3-apache",
+      "essential": true,
+      "portMappings": [
+        {
+          "containerPort": 80,
+          "protocol": "tcp"
+        }
+      ],
+      "mountPoints": [
+        {
+          "sourceVolume": "wordpress",
+          "containerPath": "/var/www/html"
+        }
+      ],
+      "environment": [
+        {
+          "name": "WORDPRESS_DB_HOST",
+          "value": "<RDS_ENDPOINT>:3306"
+        },
+        {
+          "name": "WORDPRESS_DB_NAME",
+          "value": "wordpress"
+        },
+        {
+          "name": "WORDPRESS_DB_USER",
+          "value": "wordpress"
+        },
+        {
+          "name": "WORDPRESS_CONFIG_EXTRA",
+          "value": "define('DISALLOW_FILE_EDIT', true); define('MYSQL_CLIENT_FLAGS', MYSQLI_CLIENT_SSL | MYSQLI_CLIENT_SSL_DONT_VERIFY_SERVER_CERT);"
+        }
+      ],
+      "secrets": [
+        {
+          "name": "WORDPRESS_DB_PASSWORD",
+          "valueFrom": "arn:aws:ssm:eu-west-1:<ACCOUNT_ID>:parameter/streamhub/dev/wordpress/DB_PASSWORD"
+        }
+      ],
+      "healthCheck": {
+        "command": [
+          "CMD-SHELL",
+          "curl -fsS -o /dev/null http://localhost/wp-includes/images/blank.gif || exit 1"
+        ],
+        "interval": 30,
+        "timeout": 5,
+        "retries": 3,
+        "startPeriod": 120
+      },
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/streamhub/dev/wordpress",
+          "awslogs-region": "eu-west-1",
+          "awslogs-stream-prefix": "wordpress"
+        }
+      },
+      "linuxParameters": {
+        "initProcessEnabled": true
+      }
+    },
+    {
+      "name": "cloudflared",
+      "image": "cloudflare/cloudflared:2026.8.1",
+      "essential": true,
+      "command": ["tunnel", "--no-autoupdate", "run"],
+      "readonlyRootFilesystem": true,
+      "dependsOn": [
+        {
+          "containerName": "wordpress",
+          "condition": "HEALTHY"
+        }
+      ],
+      "secrets": [
+        {
+          "name": "TUNNEL_TOKEN",
+          "valueFrom": "arn:aws:ssm:eu-west-1:<ACCOUNT_ID>:parameter/streamhub/dev/wordpress/TUNNEL_TOKEN"
+        }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/streamhub/dev/wordpress",
+          "awslogs-region": "eu-west-1",
+          "awslogs-stream-prefix": "cloudflared"
+        }
+      },
+      "linuxParameters": {
+        "capabilities": {
+          "drop": ["ALL"]
+        }
+      }
+    }
+  ],
+  "volumes": [
+    {
+      "name": "wordpress",
+      "efsVolumeConfiguration": {
+        "fileSystemId": "<EFS_ID>",
+        "transitEncryption": "ENABLED",
+        "authorizationConfig": {
+          "accessPointId": "<EFS_ACCESS_POINT_ID>",
+          "iam": "ENABLED"
+        }
+      }
+    }
+  ]
+}

@@ -21,6 +21,8 @@ export type AppDependencies = {
   /** Sessions, CSRF, auth and user routes. Omitted in tests that only exercise the foundation. */
   auth?: AuthModule;
   version: string;
+  /** The web app's static build (ADR-050); omitted when WEB_APP_DIR is not set. */
+  webApp?: RequestHandler;
   /** Test hook: extra routes mounted before the 404 handler. */
   extraRoutes?: (app: Express) => void;
 };
@@ -34,9 +36,10 @@ export type AppDependencies = {
  *   2. request logging and metrics
  *   3. security headers
  *   4. health probes (before body parsing; they never need a body)
- *   5. body parsing with a size limit
- *   6. versioned API routes (database guard, session, CSRF, user, then features)
- *   7. 404, then the error handler (always last)
+ *   5. the web app's static files (their own security headers)
+ *   6. body parsing with a size limit
+ *   7. versioned API routes (database guard, session, CSRF, user, then features)
+ *   8. 404, then the error handler (always last)
  */
 export function createApp(deps: AppDependencies): Express {
   const app = express();
@@ -82,6 +85,9 @@ export function createApp(deps: AppDependencies): Express {
       swaggerUi.setup(document, { customSiteTitle: 'StreamHub API' }),
     );
   }
+
+  // The web app's pages and assets: everything outside /api and /health.
+  if (deps.webApp) app.use(deps.webApp);
 
   app.use(apiHelmet);
   app.use(express.json({ limit: config.API_BODY_LIMIT }));
