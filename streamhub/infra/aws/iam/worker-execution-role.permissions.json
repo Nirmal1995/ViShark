@@ -1,0 +1,33 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "EcrLogin",
+      "Effect": "Allow",
+      "Action": "ecr:GetAuthorizationToken",
+      "Resource": "*"
+    },
+    {
+      "Sid": "PullWorkerImageOnly",
+      "Effect": "Allow",
+      "Action": [
+        "ecr:BatchGetImage",
+        "ecr:GetDownloadUrlForLayer",
+        "ecr:BatchCheckLayerAvailability"
+      ],
+      "Resource": "arn:aws:ecr:eu-west-1:<ACCOUNT_ID>:repository/streamhub-worker"
+    },
+    {
+      "Sid": "WriteWorkerLogs",
+      "Effect": "Allow",
+      "Action": ["logs:CreateLogStream", "logs:PutLogEvents"],
+      "Resource": "arn:aws:logs:eu-west-1:<ACCOUNT_ID>:log-group:/streamhub/dev/worker:*"
+    },
+    {
+      "Sid": "InjectRedisPasswordOnly",
+      "Effect": "Allow",
+      "Action": "ssm:GetParameters",
+      "Resource": "arn:aws:ssm:eu-west-1:<ACCOUNT_ID>:parameter/streamhub/dev/REDIS_PASSWORD"
+    }
+  ]
+}

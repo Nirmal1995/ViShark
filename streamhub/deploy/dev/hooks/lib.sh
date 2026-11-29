@@ -25,13 +25,14 @@ load_release() {
 }
 
 # Region of this instance, from the instance metadata service (IMDSv2).
-instance_region() {
+instance_metadata() { # path under /latest/meta-data/ (IMDSv2)
   local token
   token="$(curl -fsS -X PUT http://169.254.169.254/latest/api/token \
     -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')"
-  curl -fsS -H "X-aws-ec2-metadata-token: $token" \
-    http://169.254.169.254/latest/meta-data/placement/region
+  curl -fsS -H "X-aws-ec2-metadata-token: $token" "http://169.254.169.254/latest/meta-data/$1"
 }
+
+instance_region() { instance_metadata placement/region; }
 
 ecr_login() { # registry, region
   aws ecr get-login-password --region "$2" | docker login --username AWS --password-stdin "$1" >/dev/null

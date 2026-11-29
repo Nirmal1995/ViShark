@@ -1,0 +1,9 @@
+[
+  {
+    "AllowedOrigins": ["https://streamhub-dev.invalid"],
+    "AllowedMethods": ["GET", "HEAD"],
+    "AllowedHeaders": ["*"],
+    "ExposeHeaders": ["Content-Length", "Content-Range"],
+    "MaxAgeSeconds": 3000
+  }
+]

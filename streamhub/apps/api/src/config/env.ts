@@ -158,6 +158,28 @@ const envSchema = z
     TRANSCODE_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(3),
     /** A video still PROCESSING after this, with no live job, is marked FAILED. */
     TRANSCODE_STUCK_MINUTES: z.coerce.number().int().min(10).max(1440).default(360),
+
+    // Starting workers (Phase 6b, ADR-048). `none`: the worker runs on its own
+    // (local Compose). `ecs`: the API starts Fargate tasks when jobs wait.
+    WORKER_LAUNCHER: z.enum(['none', 'ecs']).default('none'),
+    AWS_REGION: z.string().min(1).default('eu-west-1'),
+    ECS_CLUSTER: z.string().min(1).optional(),
+    /** Task definition family; the latest active revision is used. */
+    ECS_TASK_FAMILY: z.string().min(1).optional(),
+    /** Comma-separated subnet IDs for the task's network interface. */
+    ECS_SUBNETS: z
+      .string()
+      .regex(/^subnet-[0-9a-f]+(,subnet-[0-9a-f]+)*$/)
+      .optional(),
+    /** Comma-separated security group IDs for the task. */
+    ECS_SECURITY_GROUPS: z
+      .string()
+      .regex(/^sg-[0-9a-f]+(,sg-[0-9a-f]+)*$/)
+      .optional(),
+    /** Public IP for the task: needed in a public subnet without a NAT gateway. */
+    ECS_ASSIGN_PUBLIC_IP: booleanFromString.default(true),
+    /** At most this many worker tasks at once (cost guard; Fargate quotas count vCPUs). */
+    ECS_MAX_TASKS: z.coerce.number().int().min(1).max(10).default(1),
   })
   .transform((env) => ({
     ...env,
@@ -200,6 +222,22 @@ const envSchema = z
         message:
           'set both S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY, or neither (role credentials)',
       });
+    }
+    if (env.WORKER_LAUNCHER === 'ecs') {
+      for (const key of [
+        'ECS_CLUSTER',
+        'ECS_TASK_FAMILY',
+        'ECS_SUBNETS',
+        'ECS_SECURITY_GROUPS',
+      ] as const) {
+        if (!env[key]) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [key],
+            message: 'is required when WORKER_LAUNCHER=ecs',
+          });
+        }
+      }
     }
     if (Math.ceil(env.UPLOAD_MAX_BYTES / env.UPLOAD_PART_SIZE_BYTES) > 10_000) {
       ctx.addIssue({

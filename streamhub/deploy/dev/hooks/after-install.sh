@@ -35,6 +35,14 @@ for key in MONGO_URL SESSION_SECRET MFA_ENCRYPTION_KEY REDIS_PASSWORD S3_BUCKET_
   [ "$key" = REDIS_PASSWORD ] && continue
   printf "%s='%s'\n" "$key" "$value" >> "$secrets_tmp"
 done
+# Optional settings, written only when the parameter exists: the media bucket
+# and the ECS worker launcher (Phase 6b, runbook step 11).
+for key in S3_BUCKET_MEDIA WORKER_LAUNCHER ECS_CLUSTER ECS_TASK_FAMILY ECS_SUBNETS ECS_SECURITY_GROUPS; do
+  value="${params[$key]:-}"
+  [ -n "$value" ] || continue
+  [[ "$value" =~ ^[A-Za-z0-9.,_-]+$ ]] || die "${key} contains unexpected characters"
+  printf "%s='%s'\n" "$key" "$value" >> "$secrets_tmp"
+done
 redis_password="${params[REDIS_PASSWORD]}"
 [[ "$redis_password" =~ ^[A-Za-z0-9]{32,}$ ]] || die "REDIS_PASSWORD must be at least 32 letters or digits"
 printf "REDIS_URL='redis://:%s@redis:6379/0'\n" "$redis_password" >> "$secrets_tmp"
@@ -52,6 +60,15 @@ CONF
 chown 999:999 "$RUNTIME_DIR/redis.conf"
 chmod 0400 "$RUNTIME_DIR/redis.conf"
 log "secrets written to $RUNTIME_DIR (root only)"
+
+# Redis listens on the instance's private address too, so Fargate worker
+# tasks in the VPC can reach the queues (the security group admits only the
+# worker's group; ADR-048). Compose reads the address from release.env.
+private_ip="$(instance_metadata local-ipv4)"
+[[ "$private_ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "could not read the private IP"
+grep -q '^PRIVATE_IP=' "$RELEASE_DIR/release.env" ||
+  printf 'PRIVATE_IP=%s\n' "$private_ip" >> "$RELEASE_DIR/release.env"
+log "redis also on ${private_ip}:6379 (VPC only)"
 
 # 2. Images.
 registry="${API_IMAGE%%/*}"

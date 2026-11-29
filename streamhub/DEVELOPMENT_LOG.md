@@ -515,3 +515,30 @@ The owner chose ECS Fargate Spot for running the worker on AWS (6b). 6a builds a
 | Sample video becomes READY with the right renditions, no upscaling | pass             | pending        |
 | Corrupt file ends FAILED                                           | pass             | pending        |
 | Worker image builds, scans clean and transcodes inside the image   | CI               | pending        |
+
+## Phase 6b: the worker on ECS Fargate Spot (2026-11-29)
+
+### What was built
+
+- API `WorkerLauncher` for ECS (`WORKER_LAUNCHER=ecs`): counts the tasks it started and, while jobs wait, starts Fargate Spot tasks (on-demand Fargate as fallback) up to `ECS_MAX_TASKS`; checks at most every 15 seconds; never throws. Config validation requires the cluster, family, subnets and security groups when enabled.
+- Worker: Redis from `REDIS_HOST`, `REDIS_PORT` and `REDIS_PASSWORD` (the password injected from SSM by ECS) as an alternative to `REDIS_URL`.
+- Dev server: Redis also published on the instance's private address (from instance metadata at deploy time); optional SSM settings (`S3_BUCKET_MEDIA`, the `WORKER_LAUNCHER` and `ECS_*` values) written when present.
+- AWS templates: task definition (2 vCPU, 4 GB, 30 GB scratch, read-only root, all capabilities dropped, init process, awslogs), worker task and execution roles, the shared ECS trust policy, media bucket CORS; additions to the dev server and deploy roles.
+- CD: CI saves the worker image too; the deploy pushes it to `streamhub-worker` and registers the next task definition revision with the tested digest (`scripts/cd/register-worker.sh`). Both steps are skipped until `WORKER_TASK_FAMILY` is set.
+- Runbook step 11; ADR-048.
+
+### Validation done in the assistant sandbox
+
+- `pnpm check`: API unit tests including 5 new launcher tests against a fake ECS (Spot first, on-demand fallback, nothing to do, task cap and throttling, errors swallowed) and the configuration rules; worker unit tests including both Redis configuration forms.
+- The task definition rewrite in `register-worker.sh` was checked with `jq` against a sample `describe-task-definition` output (read-only fields dropped, image replaced).
+- Workflows parsed as YAML; shell scripts checked with `bash -n`.
+- Not testable in the sandbox: the AWS resources themselves. The owner's checks below cover them.
+
+### Acceptance criteria
+
+| Criterion                                                                    | Result (owner) |
+| ---------------------------------------------------------------------------- | -------------- |
+| Deploy pushes the worker image and registers a new task definition revision  | pending        |
+| An upload on the dev server starts a Fargate Spot task within about a minute | pending        |
+| The video becomes READY and plays as HLS                                     | pending        |
+| The task stops by itself after about two idle minutes                        | pending        |

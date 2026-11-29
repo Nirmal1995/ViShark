@@ -16,6 +16,7 @@ import { catalogRoutes } from './modules/catalog.ts';
 import { ensureIndexes } from './database/indexes.ts';
 import { HealthService } from './modules/health/health.service.ts';
 import { createPlaybackService } from './modules/playback/playback.service.ts';
+import { createEcsLauncher } from './modules/processing/ecs-launcher.ts';
 import { createProcessingService } from './modules/processing/processing.service.ts';
 import { createUploadsService } from './modules/uploads/uploads.service.ts';
 
@@ -83,7 +84,14 @@ function main(): void {
   queueConnection.on('error', (err: Error) =>
     logger.warn({ component: 'queues', err: { message: err.message } }, 'connection error'),
   );
-  const processing = createProcessingService({ connection: queueConnection, config, logger });
+  const processing = createProcessingService({
+    connection: queueConnection,
+    config,
+    logger,
+    ...(config.WORKER_LAUNCHER === 'ecs'
+      ? { launcher: createEcsLauncher({ config, logger }) }
+      : {}),
+  });
   processing.startResultsConsumer();
 
   const uploads = createUploadsService({

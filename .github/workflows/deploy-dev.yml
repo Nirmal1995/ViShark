@@ -53,6 +53,10 @@ jobs:
       DEPLOY_BUCKET: ${{ vars.DEPLOY_BUCKET }}
       CODEDEPLOY_APPLICATION: ${{ vars.CODEDEPLOY_APPLICATION }}
       CODEDEPLOY_GROUP: ${{ vars.CODEDEPLOY_GROUP }}
+      # Worker on ECS Fargate (runbook step 11). Empty until it exists: the
+      # worker steps below are skipped and the API deploys as before.
+      WORKER_ECR_REPOSITORY: ${{ vars.WORKER_ECR_REPOSITORY }}
+      WORKER_TASK_FAMILY: ${{ vars.WORKER_TASK_FAMILY }}
       # Not used by any step. Referencing the secret makes the runner mask the
       # account ID in every log line of this job, from the first step header
       # on (the repository and its logs are public).
@@ -87,6 +91,19 @@ jobs:
       - name: Push the image to ECR
         id: publish
         run: bash scripts/cd/publish-image.sh "$RUNNER_TEMP/image/api.tar.gz"
+
+      - name: Push the worker image to ECR
+        if: vars.WORKER_TASK_FAMILY != ''
+        id: publish-worker
+        env:
+          ECR_REPOSITORY: ${{ vars.WORKER_ECR_REPOSITORY }}
+        run: bash scripts/cd/publish-image.sh "$RUNNER_TEMP/image/worker.tar.gz"
+
+      - name: Register the worker task definition (new image)
+        if: vars.WORKER_TASK_FAMILY != ''
+        env:
+          IMAGE_URI: ${{ steps.publish-worker.outputs.image-uri }}
+        run: bash scripts/cd/register-worker.sh
 
       - name: Deploy with CodeDeploy and wait for the health check
         env:

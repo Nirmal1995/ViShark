@@ -96,6 +96,8 @@ jobs:
       # The worker image (Node plus FFmpeg). Same job, so the required status
       # check keeps its name; build, scan and an HLS encode inside the image.
       - name: Worker image (build, scan, FFmpeg smoke test)
+        env:
+          IMAGE_ARCHIVE: ${{ inputs.publish-image && format('{0}/image/worker.tar.gz', runner.temp) || '' }}
         run: bash scripts/ci/worker-image.sh
 
       - name: Hand the tested image to the deploy job
