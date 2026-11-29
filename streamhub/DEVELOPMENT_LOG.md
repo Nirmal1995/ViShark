@@ -543,6 +543,10 @@ The owner chose ECS Fargate Spot for running the worker on AWS (6b). 6a builds a
 | Criterion                                                                    | Result (owner) |
 | ---------------------------------------------------------------------------- | -------------- |
 | Deploy pushes the worker image and registers a new task definition revision  | passed         |
-| An upload on the dev server starts a Fargate Spot task within about a minute | pending        |
-| The video becomes READY and plays as HLS                                     | pending        |
-| The task stops by itself after about two idle minutes                        | pending        |
+| An upload on the dev server starts a Fargate Spot task within about a minute | passed         |
+| The video becomes READY and plays as HLS                                     | passed         |
+| The task stops by itself after about two idle minutes                        | passed         |
+
+### Owner check on AWS (2026-11-29)
+
+A 10 second 640x360 clip uploaded with `scripts/dev/upload-and-play.sh`: the API started a Fargate Spot task, which pulled the image, connected to Redis over the VPC and transcoded the clip in 2 seconds (one 360p rendition, no upscaling; master playlist, two segments and a poster in the media bucket). The video became READY with its HLS keys, renditions and duration. The task logged `stopping` with reason `idle` two minutes after the job and stopped. The API now also logs `transcode.ready` and `transcode.failed` (before, only the audit log recorded them).
