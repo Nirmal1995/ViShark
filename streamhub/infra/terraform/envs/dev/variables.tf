@@ -26,6 +26,11 @@ variable "cloudflare_zone_id" {
   default     = ""
 }
 
+variable "github_deploy_role_arn" {
+  description = "ARN of the role the deploy workflow assumes (GitHub variable AWS_DEPLOY_ROLE_ARN), so the import uses its real name."
+  type        = string
+}
+
 variable "access_emails" {
   description = "Emails allowed through Cloudflare Access (WordPress admin, API docs). A secret, TF_VAR_access_emails, as a JSON list."
   type        = list(string)

@@ -27,6 +27,8 @@ locals {
 
   web_origin = "https://app.${var.domain}"
 
+  github_deploy_role_name = reverse(split("/", var.github_deploy_role_arn))[0]
+
   # The policy files in infra/aws stay the single source (the manual runbook
   # uses the same files); Terraform fills in their placeholders.
   aws_files = "${path.module}/../../../aws"

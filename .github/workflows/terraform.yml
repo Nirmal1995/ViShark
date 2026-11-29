@@ -53,6 +53,7 @@ env:
   TF_VAR_wordpress_enabled: ${{ vars.TF_WORDPRESS_ENABLED || 'true' }}
   TF_VAR_enable_access: ${{ vars.TF_ENABLE_ACCESS || 'true' }}
   TF_VAR_access_emails: ${{ secrets.TF_ACCESS_EMAILS }}
+  TF_VAR_github_deploy_role_arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
   # Masks the account ID in every log line (public repository).
   AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
 

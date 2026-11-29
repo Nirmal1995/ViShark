@@ -27,6 +27,10 @@ resource "aws_security_group" "wordpress_db" {
   vpc_id      = data.aws_vpc.default.id
 }
 
+# Accepted (trivy AWS-0104, open egress): the destinations have no fixed
+# addresses (AWS APIs, ECR, GitHub, Docker Hub, MongoDB Atlas, Cloudflare's
+# tunnel edge). Only the needed ports are open, and nothing inbound.
+#trivy:ignore:AVD-AWS-0104 trivy:ignore:AWS-0104
 resource "aws_vpc_security_group_egress_rule" "wordpress_https" {
   security_group_id = aws_security_group.wordpress.id
   description       = "Image pulls, SSM, logs, WordPress updates"
@@ -36,6 +40,10 @@ resource "aws_vpc_security_group_egress_rule" "wordpress_https" {
   cidr_ipv4         = "0.0.0.0/0"
 }
 
+# Accepted (trivy AWS-0104, open egress): the destinations have no fixed
+# addresses (AWS APIs, ECR, GitHub, Docker Hub, MongoDB Atlas, Cloudflare's
+# tunnel edge). Only the needed ports are open, and nothing inbound.
+#trivy:ignore:AVD-AWS-0104 trivy:ignore:AWS-0104
 resource "aws_vpc_security_group_egress_rule" "wordpress_tunnel" {
   for_each          = toset(["tcp", "udp"])
   security_group_id = aws_security_group.wordpress.id

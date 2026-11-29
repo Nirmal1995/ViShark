@@ -2,7 +2,7 @@
 # (runbook steps 4 and 11.5). Policies come from infra/aws/iam.
 
 resource "aws_iam_role" "github_deploy" {
-  name               = "streamhub-github-deploy"
+  name               = local.github_deploy_role_name
   assume_role_policy = local.policy["github-deploy-role.trust"]
   lifecycle {
     ignore_changes = [description]

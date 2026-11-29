@@ -60,12 +60,12 @@ import {
 
 import {
   to = aws_iam_role.github_deploy
-  id = "streamhub-github-deploy"
+  id = local.github_deploy_role_name
 }
 
 import {
   to = aws_iam_role_policy.github_deploy
-  id = "streamhub-github-deploy:deploy-dev"
+  id = "${local.github_deploy_role_name}:deploy-dev"
 }
 
 import {
@@ -127,10 +127,15 @@ data "aws_security_group" "existing" {
   name     = each.key
 }
 
+# By the tags CodeDeploy uses to find the server (deploys prove they exist).
 data "aws_instance" "existing_dev" {
   filter {
-    name   = "tag:Name"
-    values = ["streamhub-dev"]
+    name   = "tag:Application"
+    values = ["streamhub"]
+  }
+  filter {
+    name   = "tag:Environment"
+    values = ["dev"]
   }
   filter {
     name   = "instance-state-name"

@@ -11,6 +11,10 @@ data "aws_ami" "al2023" {
 
 # No inbound from the internet: Session Manager for shells, the Cloudflare
 # Tunnel (outbound) for the public, Redis only for the worker tasks.
+# Accepted (trivy AWS-0104, open egress): the destinations have no fixed
+# addresses (AWS APIs, ECR, GitHub, Docker Hub, MongoDB Atlas, Cloudflare's
+# tunnel edge). Only the needed ports are open, and nothing inbound.
+#trivy:ignore:AVD-AWS-0104 trivy:ignore:AWS-0104
 resource "aws_security_group" "dev_server" {
   name   = "streamhub-dev-server"
   vpc_id = data.aws_vpc.default.id
@@ -57,6 +61,10 @@ resource "aws_security_group" "dev_server" {
   }
 }
 
+# Accepted (trivy AWS-0104, open egress): the destinations have no fixed
+# addresses (AWS APIs, ECR, GitHub, Docker Hub, MongoDB Atlas, Cloudflare's
+# tunnel edge). Only the needed ports are open, and nothing inbound.
+#trivy:ignore:AVD-AWS-0104 trivy:ignore:AWS-0104
 resource "aws_security_group" "worker" {
   name   = "streamhub-worker"
   vpc_id = data.aws_vpc.default.id
@@ -90,6 +98,12 @@ resource "aws_instance" "dev" {
   iam_instance_profile    = aws_iam_instance_profile.dev_server.name
   vpc_security_group_ids  = [aws_security_group.dev_server.id]
   disable_api_termination = true
+
+  # Set at launch (runbook step 5). Listed in ignore_changes below, so this
+  # documents the volume and never replaces the server.
+  root_block_device {
+    encrypted = true
+  }
 
   metadata_options {
     http_endpoint               = "enabled"

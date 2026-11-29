@@ -49,7 +49,7 @@ It installs Terraform (signature checked), shows a plan (the state bucket, two r
    | `CLOUDFLARE_API_TOKEN` | the token from step 1.4                                        |
    | `TF_ACCESS_EMAILS`     | who may pass Cloudflare Access, as JSON: `["you@example.com"]` |
 
-   (`AWS_ACCOUNT_ID` exists already; the workflow uses it for the state bucket's name and to mask the account ID in logs.)
+   (`AWS_ACCOUNT_ID` and `AWS_DEPLOY_ROLE_ARN` exist already: the first names the state bucket and masks the account ID in logs, the second tells the import the deploy role's real name.)
 
 3. **Variables** (repository):
 

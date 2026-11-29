@@ -9,3 +9,8 @@ useDefault = true
 [[allowlists]]
 description = "Fixed, non-secret values used only by tests, e.g. 'integration-test-session-secret-...'. The prefix makes them obvious in review; anything else in a test file is still reported."
 regexes = ['''^(integration|unit)-test-[a-z0-9-]+$''']
+
+[[allowlists]]
+description = "HashiCorp's published PGP key fingerprints (release key 72D7468F and Linux package key CA026560), pinned in scripts/ci/install-terraform.sh. Public identifiers, not secrets: https://www.hashicorp.com/trust/security"
+regexes = ['''^(C874011F0AB405110D02105534365D9472D7468F|D55C0D1AC78A8D8126CB631CFC9CA96ACA026560)$''']
+

@@ -7,10 +7,12 @@ resource "aws_ecr_repository" "this" {
   encryption_configuration {
     encryption_type = "AES256"
   }
+  # Basic scanning (free) on every push, on top of CI's Trivy image scan.
+  image_scanning_configuration {
+    scan_on_push = true
+  }
   lifecycle {
     prevent_destroy = true
-    # Basic scanning is configured at registry level; CI's Trivy scan is the gate.
-    ignore_changes = [image_scanning_configuration]
   }
 }
 

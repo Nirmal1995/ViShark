@@ -25,6 +25,10 @@ resource "aws_s3_bucket_ownership_controls" "this" {
   }
 }
 
+# Accepted (trivy AWS-0132, customer managed KMS key): SSE-S3 encrypts at
+# rest with AWS-managed keys; a CMK adds cost and key management without a
+# requirement for it in the dev environment (ADR-051). Revisit for production.
+#trivy:ignore:AVD-AWS-0132 trivy:ignore:AWS-0132
 resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
   for_each = aws_s3_bucket.this
   bucket   = each.value.id
