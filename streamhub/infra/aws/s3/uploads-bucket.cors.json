@@ -1,6 +1,6 @@
 [
   {
-    "AllowedOrigins": ["https://streamhub-dev.invalid"],
+    "AllowedOrigins": ["https://app.<DOMAIN>"],
     "AllowedMethods": ["PUT"],
     "AllowedHeaders": ["*"],
     "ExposeHeaders": ["ETag"],

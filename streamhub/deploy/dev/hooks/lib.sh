@@ -12,6 +12,8 @@ RUNTIME_DIR=/etc/streamhub
 PARAMETER_PATH=/streamhub/dev/
 COMPOSE=(docker compose --project-directory "$RELEASE_DIR" -f "$RELEASE_DIR/compose.yaml"
   --env-file "$RELEASE_DIR/release.env")
+# The Cloudflare Tunnel runs when after-install found its token (ADR-050).
+[ -f "$RUNTIME_DIR/tunnel.env" ] && COMPOSE+=(--profile tunnel)
 
 log() { printf '[%s] %s\n' "$(date -u +%H:%M:%S)" "$*"; }
 die() { log "ERROR: $*"; exit 1; }

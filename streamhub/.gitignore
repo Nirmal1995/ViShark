@@ -37,3 +37,13 @@ Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# Terraform: providers, local state and saved plans never go into git (state
+# lives in S3 and can hold secrets; plans too). The lock file is committed.
+.terraform/
+*.tfstate
+*.tfstate.*
+tfplan
+crash.log
+*.tfvars
+!example.tfvars

@@ -1,0 +1,140 @@
+# Infrastructure as code for the dev environment (ADR-051).
+#
+#   pull request ──► plan (role streamhub-terraform-plan, read only)
+#                     the plan and a summary show on the run page;
+#                     a plan that deletes or replaces anything fails
+#
+#   merge to main ──► plan ──► apply (role streamhub-terraform-apply)
+#                               waits for a reviewer on the "infra"
+#                               environment, plans again, applies that plan
+#
+# No AWS keys and no Terraform state in GitHub: OIDC roles, state in S3.
+# Setup: streamhub/docs/operations/terraform.md.
+name: Terraform (dev)
+
+on:
+  pull_request:
+    paths:
+      - 'streamhub/infra/terraform/**'
+      - 'streamhub/infra/aws/**'
+      - 'streamhub/scripts/ci/terraform.sh'
+      - 'streamhub/scripts/ci/install-terraform.sh'
+      - '.github/workflows/terraform.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'streamhub/infra/terraform/**'
+      - 'streamhub/infra/aws/**'
+      - 'streamhub/scripts/ci/terraform.sh'
+      - 'streamhub/scripts/ci/install-terraform.sh'
+      - '.github/workflows/terraform.yml'
+  workflow_dispatch:
+    inputs:
+      allow-destroy:
+        description: 'Allow a plan that deletes or replaces resources'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  # One Terraform run at a time (the state lock would also stop a second one).
+  group: terraform-dev
+  cancel-in-progress: false
+
+env:
+  TERRAFORM_VERSION: '1.17.2'
+  AWS_REGION: ${{ vars.AWS_REGION }}
+  TF_VAR_domain: ${{ vars.TF_DOMAIN }}
+  TF_VAR_cloudflare_account_id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+  TF_VAR_cloudflare_zone_id: ${{ vars.CLOUDFLARE_ZONE_ID }}
+  TF_VAR_mail_transport: ${{ vars.TF_MAIL_TRANSPORT || 'smtp' }}
+  TF_VAR_wordpress_enabled: ${{ vars.TF_WORDPRESS_ENABLED || 'true' }}
+  TF_VAR_enable_access: ${{ vars.TF_ENABLE_ACCESS || 'true' }}
+  TF_VAR_access_emails: ${{ secrets.TF_ACCESS_EMAILS }}
+  # Masks the account ID in every log line (public repository).
+  AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: infra-plan
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        shell: bash
+        working-directory: streamhub
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Terraform (signature checked)
+        run: |
+          bash scripts/ci/install-terraform.sh "$TERRAFORM_VERSION" "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Assume the plan role (OIDC)
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_TF_PLAN_ROLE_ARN }}
+          role-session-name: streamhub-tf-plan-${{ github.run_id }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-duration-seconds: 1800
+          mask-aws-account-id: true
+
+      - name: Plan
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ALLOW_DESTROY: ${{ inputs.allow-destroy || 'false' }}
+        run: bash scripts/ci/terraform.sh plan
+
+  apply:
+    name: Apply
+    needs: plan
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    # Required reviewer and main-only deployment branch are set on this
+    # environment in the repository settings: nobody applies by accident.
+    environment: infra
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        shell: bash
+        working-directory: streamhub
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Terraform (signature checked)
+        run: |
+          bash scripts/ci/install-terraform.sh "$TERRAFORM_VERSION" "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Assume the apply role (OIDC)
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_TF_APPLY_ROLE_ARN }}
+          role-session-name: streamhub-tf-apply-${{ github.run_id }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-duration-seconds: 3600
+          mask-aws-account-id: true
+
+      # Plans again rather than reusing the plan job's file: saved plans hold
+      # secrets, and artifacts of a public repository are public.
+      - name: Plan and apply
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ALLOW_DESTROY: ${{ inputs.allow-destroy || 'false' }}
+        run: bash scripts/ci/terraform.sh apply

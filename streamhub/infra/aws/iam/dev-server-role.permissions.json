@@ -97,6 +97,17 @@
           "iam:PassedToService": "ecs-tasks.amazonaws.com"
         }
       }
+    },
+    {
+      "Sid": "SendEmailFromOurDomainOnly",
+      "Effect": "Allow",
+      "Action": "ses:SendEmail",
+      "Resource": "arn:aws:ses:eu-west-1:<ACCOUNT_ID>:identity/*",
+      "Condition": {
+        "StringLike": {
+          "ses:FromAddress": "*@<DOMAIN>"
+        }
+      }
     }
   ]
 }

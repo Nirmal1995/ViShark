@@ -1,6 +1,8 @@
 # The dev server's runtime: the API (image from ECR, pinned by digest),
-# Redis and Mailpit. MongoDB is MongoDB Atlas; nothing here listens on a
-# public interface: reach the API and Mailpit through SSM port forwarding.
+# Redis, Mailpit and, once configured, the Cloudflare Tunnel. MongoDB is
+# MongoDB Atlas; nothing here listens on a public interface: the public way in
+# is the tunnel (outbound only), and SSM port forwarding still works for
+# Mailpit and the API.
 #
 # Started by hooks/application-start.sh as project "streamhub", with
 # release.env (API_IMAGE) for interpolation.
@@ -34,6 +36,30 @@ services:
       resources:
         limits:
           memory: 384m
+    restart: unless-stopped
+    logging: *logging
+
+  # Cloudflare Tunnel (ADR-050): connects outbound to Cloudflare and carries
+  # https://app.<domain> to the API, so no port is open to the internet. Runs
+  # only with the "tunnel" profile, which the hooks enable once the SSM
+  # parameter CLOUDFLARE_TUNNEL_TOKEN exists. The public hostname and its
+  # route (http://api:4000) are configured in the Cloudflare dashboard.
+  # 2026.8.0 is avoided on purpose: it broke trailing-slash redirects.
+  cloudflared:
+    image: cloudflare/cloudflared:2026.8.1
+    profiles: [tunnel]
+    command: ['tunnel', '--no-autoupdate', 'run']
+    env_file:
+      - path: /etc/streamhub/tunnel.env # TUNNEL_TOKEN, root only
+    depends_on:
+      - api
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    deploy:
+      resources:
+        limits:
+          memory: 64m
     restart: unless-stopped
     logging: *logging
 

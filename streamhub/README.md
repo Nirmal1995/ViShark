@@ -2,7 +2,7 @@
 
 A video streaming platform built as a production-oriented engineering project: React, Node.js, MongoDB, S3-compatible object storage, FFmpeg/HLS, Redis/BullMQ, Docker, with AWS deployment planned for a later stage.
 
-> **Status: Phase 7a (courses, enrolment, roles and invitations).** Monorepo tooling, local infrastructure, the API foundation, full authentication (sessions, CSRF, RBAC, email flows, admin two-factor), categories, video records with validated status changes, the catalogue, an audit log, direct-to-storage multipart uploads with verification and expiry, playback through signed storage URLs with watch history and favourites, and an FFmpeg worker that turns uploads into adaptive HLS (several qualities, no upscaling) with HLS playback, plus CI/CD with GitHub Actions to an AWS dev environment. On AWS the worker runs as Fargate Spot tasks that the API starts when work waits. Phase 7a adds courses with teachers and enrolled students (students see only their courses), the roles student, teacher and administrator, and accounts by invitation. Assignments, messaging and the web app come next. See [the roadmap](docs/architecture/phase-0-environment-and-plan.md#5-implementation-roadmap).
+> **Status: Phase 7d (the web app) and the domain infrastructure.** Monorepo tooling, local infrastructure, the API foundation, full authentication (sessions, CSRF, RBAC, email flows, admin two-factor), categories, video records with validated status changes, the catalogue, an audit log, direct-to-storage multipart uploads with verification and expiry, playback through signed storage URLs with watch history and favourites, and an FFmpeg worker that turns uploads into adaptive HLS (several qualities, no upscaling) with HLS playback, plus CI/CD with GitHub Actions to an AWS dev environment. On AWS the worker runs as Fargate Spot tasks that the API starts when work waits. Phase 7a adds courses with teachers and enrolled students (students see only their courses), the roles student, teacher and administrator, and accounts by invitation. The web app (React) covers sign-in with two-step verification, invitations, password reset, courses, lessons with HLS playback and resume, teacher uploads and publishing, and administration of people and courses; the API serves it on the same origin. Terraform, run by GitHub Actions with a reviewed apply, manages the AWS and Cloudflare infrastructure, including the domain, tunnels, Amazon SES and WordPress on ECS. Assignments and messaging come next. See [the roadmap](docs/architecture/phase-0-environment-and-plan.md#5-implementation-roadmap).
 
 ## Prerequisites
 
@@ -36,10 +36,12 @@ pnpm infra:verify     # prove every service is reachable and locked down
 pnpm infra:test-db    # let the app user use the separate integration-test database
 pnpm admin:create --email you@example.com --name "Your Name"   # first administrator
 pnpm dev:api          # start the API with auto-reload on http://127.0.0.1:4000
+pnpm dev:web          # in a second terminal: the web app on http://localhost:5273
 ```
 
 Then open:
 
+- http://localhost:5273 (the web app; it forwards `/api` to the API, so it is one origin like production)
 - http://127.0.0.1:4000/health/ready (should say `"status":"ready"`)
 - http://127.0.0.1:4000/api/docs (Swagger UI)
 - http://127.0.0.1:4001/metrics (Prometheus metrics, internal port)
@@ -55,6 +57,7 @@ Then open:
 | `pnpm infra:down`                      | Stop infrastructure, **keep** data                                                         |
 | `pnpm infra:reset`                     | **Delete** all local data (asks for confirmation)                                          |
 | `pnpm check`                           | Typecheck, lint, format check, tests                                                       |
+| `pnpm dev:web`                         | Web app with hot reload on http://localhost:5273 (needs `pnpm dev:api`)                    |
 | `pnpm format`                          | Auto-format the codebase                                                                   |
 | `pnpm env:sync`                        | Add settings that are new in `.env.example` to your `.env` (never changes existing values) |
 | `pnpm test:integration`                | Integration tests against the local MongoDB, Redis and Mailpit                             |
@@ -85,10 +88,13 @@ Details, credentials model and troubleshooting: [docs/operations/local-infrastru
 
 ```
 apps/api         Express API (modules, middleware, config, infrastructure)
-apps/            worker, web (added in later phases)
+apps/worker      FFmpeg transcoding worker (BullMQ)
+apps/web         React web app (Vite); the API serves its build
 packages/shared  roles, permissions and domain rules shared by all apps
 packages/contracts  Zod request/response schemas shared by API and web
 docker/infra     init scripts for the infrastructure containers
+infra/terraform  Terraform: bootstrap and the dev environment
+infra/aws        IAM policies, task definitions, CORS rules (used by Terraform)
 scripts/         doctor, env, infra lifecycle, verification
 docs/            architecture, operations, security, database, aws, testing
 ```
@@ -104,6 +110,7 @@ docs/            architecture, operations, security, database, aws, testing
 - [Authentication design](docs/security/authentication-design.md)
 - [Database collections](docs/database/collections.md)
 - [CI/CD: GitHub Actions to the dev environment](docs/operations/cicd-github-actions.md)
+- [Infrastructure with Terraform](docs/operations/terraform.md)
 - [Runbook: dev environment and deploy pipeline on AWS](docs/operations/dev-environment-on-aws.md)
 - [CI stages explained](docs/operations/ci-pipeline.md) and the alternative [Jenkins on EC2](docs/operations/jenkins-on-ec2.md) setup
 

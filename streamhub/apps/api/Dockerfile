@@ -5,10 +5,11 @@
 #
 #   docker build -f apps/api/Dockerfile -t streamhub-api:dev .
 #
-# Three stages keep the final image small and free of build tools:
+# Four stages keep the final image small and free of build tools:
 #   build     installs every dependency and compiles TypeScript to dist/
+#   web       builds the web app (static files the API serves, ADR-050)
 #   prod-deps installs runtime dependencies only
-#   runtime   copies the two results onto a clean base and runs as a non-root user
+#   runtime   copies the results onto a clean base and runs as a non-root user
 #
 # Pin NODE_IMAGE to a digest in CI (node:26-trixie-slim@sha256:...) so a
 # re-pushed tag cannot change what we build on.
@@ -23,6 +24,7 @@ WORKDIR /app
 # until a manifest or the lockfile changes.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/api/package.json apps/api/
+COPY apps/web/package.json apps/web/
 COPY packages/contracts/package.json packages/contracts/
 COPY packages/shared/package.json packages/shared/
 
@@ -36,13 +38,25 @@ COPY apps/api/tsconfig.json apps/api/tsconfig.build.json apps/api/
 COPY apps/api/src apps/api/src
 RUN pnpm --filter @streamhub/api build
 
+FROM base AS web
+RUN pnpm install --frozen-lockfile --filter "@streamhub/web..."
+COPY tsconfig.base.json ./
+COPY packages/contracts/src packages/contracts/src
+COPY packages/shared/src packages/shared/src
+COPY apps/web/index.html apps/web/vite.config.ts apps/web/tsconfig.json apps/web/
+COPY apps/web/public apps/web/public
+COPY apps/web/src apps/web/src
+# Source maps stay out of the image: the browser does not need them.
+RUN pnpm --filter @streamhub/web build && find apps/web/dist -name '*.map' -delete
+
 FROM base AS prod-deps
 RUN pnpm install --frozen-lockfile --prod --filter "@streamhub/api..."
 
 FROM ${NODE_IMAGE} AS runtime
 ENV NODE_ENV=production \
     API_HOST=0.0.0.0 \
-    API_METRICS_HOST=0.0.0.0
+    API_METRICS_HOST=0.0.0.0 \
+    WEB_APP_DIR=/app/apps/web/dist
 # Two things the base image does not do for us:
 # - Debian security updates: an image tag is rebuilt only every few weeks, so
 #   apply pending updates at build time (found by the CI image scan: zlib).
@@ -64,6 +78,7 @@ COPY --chown=root:root packages/contracts/src packages/contracts/src
 COPY --chown=root:root packages/shared/src packages/shared/src
 COPY --chown=root:root apps/api/assets apps/api/assets
 COPY --from=build --chown=root:root /app/apps/api/dist apps/api/dist
+COPY --from=web --chown=root:root /app/apps/web/dist apps/web/dist
 
 # Files are owned by root and read-only to the app user: a compromised process
 # cannot modify its own code. The base image's "node" user (uid 1000) runs it.

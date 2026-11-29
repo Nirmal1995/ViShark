@@ -6,7 +6,8 @@ import { createApp } from './app.ts';
 import { ConfigError, loadConfig } from './config/env.ts';
 import { createMongoConnection, whenConnected } from './database/mongo.ts';
 import { createLogger } from './infrastructure/logger.ts';
-import { createSmtpMailer } from './infrastructure/mailer.ts';
+import { createMailer } from './infrastructure/mailer.ts';
+import { storageOrigins, webAppHandler } from './web-app.ts';
 import { createMetricsApp } from './infrastructure/metrics-server.ts';
 import { createMetrics } from './infrastructure/metrics.ts';
 import { createRedis, pingRedis } from './infrastructure/redis.ts';
@@ -60,7 +61,7 @@ function main(): void {
     config,
     logger,
     redis,
-    mailer: createSmtpMailer(config),
+    mailer: createMailer(config),
     // Resolves once the first MongoDB connection succeeds (never rejects);
     // the session store waits on it.
     mongoClientPromise: whenConnected(),
@@ -104,7 +105,10 @@ function main(): void {
   const playback = createPlaybackService({ storage: uploadsStorage, media: mediaStorage, config });
   auth.routes.push(...catalogRoutes({ uploads, playback, redis }));
 
-  const app = createApp({ config, logger, health, metrics, auth, version: VERSION });
+  const webApp = config.WEB_APP_DIR
+    ? webAppHandler({ dir: config.WEB_APP_DIR, storageOrigins: storageOrigins(config) })
+    : undefined;
+  const app = createApp({ config, logger, health, metrics, auth, webApp, version: VERSION });
 
   // Start listening before the database is connected: liveness answers
   // immediately and readiness reports "not_ready" until dependencies are
