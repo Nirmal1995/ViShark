@@ -223,6 +223,12 @@ The worker runs as Fargate tasks that the API starts when transcode jobs wait, a
 6. **Security groups.**
    - New group `streamhub-worker` (default VPC): no inbound rules; outbound **HTTPS 443 to 0.0.0.0/0** and **Custom TCP 6379 to the security group `streamhub-dev-server`** (delete the default "All traffic" rule).
    - Group `streamhub-dev-server`: add one inbound rule, **Custom TCP 6379 from the security group `streamhub-worker`**. Nothing else gets in; Redis still needs its password.
+   - Check (the rule belongs on the server's group, the one that receives the connection): `streamhub-dev-server` must list the worker group, `streamhub-worker` nothing.
+
+     ```bash
+     aws ec2 describe-security-groups --filters Name=group-name,Values=streamhub-worker,streamhub-dev-server \
+       --query "SecurityGroups[].{name:GroupName, in6379:IpPermissions[?FromPort==\`6379\`].UserIdGroupPairs[].GroupId}"
+     ```
 7. **Cluster** (Fargate only, no instances to manage; Container Insights off to keep costs at zero):
 
    ```bash

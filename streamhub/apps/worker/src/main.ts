@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { QUEUE_NAMES, transcodeResultSchema } from '@streamhub/contracts';
 import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
@@ -18,6 +21,19 @@ const logger = pino({
   base: { service: 'streamhub-worker', env: config.NODE_ENV },
   redact: ['err.config', 'err.$metadata', 'err.$response'],
 });
+
+// Fail fast, before taking any job: every job needs scratch space, and a
+// worker that cannot write there would burn each job's retries in seconds.
+const scratch = config.WORKER_TMP_DIR ?? tmpdir();
+try {
+  await rm(await mkdtemp(join(scratch, 'check-')), { recursive: true, force: true });
+} catch (err) {
+  logger.fatal(
+    { scratch, err: { message: (err as Error).message } },
+    'scratch directory is not writable',
+  );
+  process.exit(1);
+}
 
 // BullMQ needs blocking commands to wait for jobs indefinitely.
 const connection = new Redis(redisUrl(config), { maxRetriesPerRequest: null });
@@ -92,8 +108,26 @@ process.on('SIGINT', () => void shutdown('SIGINT'));
 
 if (config.WORKER_IDLE_EXIT_SECONDS > 0) {
   const idleMs = config.WORKER_IDLE_EXIT_SECONDS * 1000;
+  const giveUpMs = config.WORKER_REDIS_GIVE_UP_SECONDS * 1000;
+  let redisDownSince: number | null = null;
   setInterval(() => {
-    if (stopping || running > 0 || Date.now() - lastActivity < idleMs) return;
+    if (stopping) return;
+    // While Redis is unreachable, commands wait for the reconnect (they never
+    // fail), so the idle check below could not decide. Give up instead: a
+    // task that cannot reach its queue should stop, not run (and cost) forever.
+    if (connection.status !== 'ready') {
+      redisDownSince ??= Date.now();
+      if (giveUpMs > 0 && running === 0 && Date.now() - redisDownSince >= giveUpMs) {
+        logger.error(
+          { seconds: config.WORKER_REDIS_GIVE_UP_SECONDS },
+          'redis unreachable; giving up',
+        );
+        process.exit(1);
+      }
+      return;
+    }
+    redisDownSince = null;
+    if (running > 0 || Date.now() - lastActivity < idleMs) return;
     transcode
       .getJobCounts('waiting', 'delayed', 'prioritized', 'active')
       .then((counts) => {
@@ -109,6 +143,7 @@ logger.info(
   {
     concurrency: config.WORKER_CONCURRENCY,
     idleExitSeconds: config.WORKER_IDLE_EXIT_SECONDS,
+    redisGiveUpSeconds: config.WORKER_REDIS_GIVE_UP_SECONDS,
     preset: config.FFMPEG_PRESET,
   },
   'worker started',

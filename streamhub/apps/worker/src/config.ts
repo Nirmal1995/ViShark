@@ -41,6 +41,12 @@ const schema = z
      */
     WORKER_IDLE_EXIT_SECONDS: z.coerce.number().int().min(0).max(3600).default(0),
     WORKER_TMP_DIR: z.string().min(1).optional(),
+    /**
+     * With idle exit on: exit with an error when Redis has been unreachable
+     * this long while no job runs, so a misconfigured task does not run (and
+     * cost) forever. 0 = keep retrying.
+     */
+    WORKER_REDIS_GIVE_UP_SECONDS: z.coerce.number().int().min(0).max(3600).default(300),
 
     /** x264 speed/quality trade-off. veryfast: about 2 to 3 times quicker than medium. */
     FFMPEG_PRESET: z
