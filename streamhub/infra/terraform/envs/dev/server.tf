@@ -112,7 +112,7 @@ resource "aws_instance" "dev" {
 resource "aws_eip" "dev" {
   domain   = "vpc"
   instance = aws_instance.dev.id
-  tags     = {
+  tags = {
     Name = "streamhub-dev"
   }
   lifecycle {

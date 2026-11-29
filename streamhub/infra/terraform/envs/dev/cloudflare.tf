@@ -6,7 +6,7 @@
 # Created here, unless the domain was already added to Cloudflare by hand:
 # then TF_VAR_cloudflare_zone_id points at it and Terraform only uses it.
 resource "cloudflare_zone" "this" {
-  count   = var.cloudflare_zone_id == "" ? 1 : 0
+  count = var.cloudflare_zone_id == "" ? 1 : 0
   account = {
     id = var.cloudflare_account_id
   }
@@ -40,13 +40,13 @@ resource "cloudflare_zone_setting" "min_tls_version" {
 locals {
   tunnels = {
     app = {
-      name   = "streamhub-app"
+      name = "streamhub-app"
       routes = {
         "app.${var.domain}" = "http://api:4000"
       }
     }
     wordpress = {
-      name   = "streamhub-wordpress"
+      name = "streamhub-wordpress"
       routes = {
         (var.domain)        = "http://localhost:80"
         "www.${var.domain}" = "http://localhost:80"
@@ -71,7 +71,7 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "this" {
   for_each   = local.tunnels
   account_id = var.cloudflare_account_id
   tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.this[each.key].id
-  config     = {
+  config = {
     ingress = concat(
       [for host, service in each.value.routes : { hostname = host, service = service }],
       [{ service = "http_status:404" }],
@@ -120,7 +120,7 @@ resource "cloudflare_zero_trust_access_application" "this" {
   name             = each.value.name
   domain           = each.value.domain
   session_duration = "24h"
-  policies         = [{
+  policies = [{
     id         = cloudflare_zero_trust_access_policy.owners[0].id
     precedence = 1
   }]

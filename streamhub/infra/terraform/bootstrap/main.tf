@@ -92,7 +92,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "state" {
 resource "aws_s3_bucket_policy" "state" {
   bucket = aws_s3_bucket.state.id
   policy = jsonencode({
-    Version   = "2012-10-17"
+    Version = "2012-10-17"
     Statement = [{
       Sid       = "TlsOnly"
       Effect    = "Deny"
@@ -203,7 +203,7 @@ resource "aws_iam_role_policy" "apply_state" {
 # OIDC provider themselves (they belong to this bootstrap stack).
 data "aws_iam_policy_document" "apply_iam" {
   statement {
-    sid     = "ManageStreamhubRolesAndProfiles"
+    sid = "ManageStreamhubRolesAndProfiles"
     actions = [
       "iam:CreateRole", "iam:DeleteRole", "iam:UpdateRole", "iam:UpdateRoleDescription",
       "iam:UpdateAssumeRolePolicy", "iam:TagRole", "iam:UntagRole",
@@ -228,7 +228,7 @@ data "aws_iam_policy_document" "apply_iam" {
     sid         = "NeverTouchTheTerraformRolesOrOidc"
     effect      = "Deny"
     not_actions = ["iam:Get*", "iam:List*"]
-    resources   = [
+    resources = [
       "arn:aws:iam::${local.account_id}:role/streamhub-terraform-*",
       "arn:aws:iam::${local.account_id}:oidc-provider/*",
     ]

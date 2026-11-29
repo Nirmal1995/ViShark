@@ -84,7 +84,7 @@ resource "aws_efs_file_system" "wordpress" {
   encrypted        = true
   performance_mode = "generalPurpose"
   throughput_mode  = "elastic"
-  tags             = {
+  tags = {
     Name = "streamhub-wordpress"
   }
   lifecycle {
@@ -196,8 +196,8 @@ resource "aws_iam_role" "wordpress_task" {
 }
 
 resource "aws_iam_role_policy" "wordpress_task" {
-  name   = "mount-files"
-  role   = aws_iam_role.wordpress_task.id
+  name = "mount-files"
+  role = aws_iam_role.wordpress_task.id
   policy = jsonencode(jsondecode(replace(replace(replace(
     file("${local.aws_files}/iam/wordpress-task-role.permissions.json"),
     "<ACCOUNT_ID>", local.account_id),
