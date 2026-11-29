@@ -49,6 +49,19 @@ docker run --rm --entrypoint sh "$image" -c '
 '
 ok "ffmpeg and ffprobe work (libx264, HLS muxer)"
 
+info "smoke test: scratch space is writable as on Fargate (read-only root, fresh /tmp volume)"
+# Fargate mounts the task's ephemeral storage at /tmp as a fresh volume; it is
+# only writable by the worker if the image declares /tmp as a VOLUME owned by
+# it. A fresh anonymous volume on a read-only container reproduces that.
+docker run --rm --read-only --entrypoint sh "$image" -c '
+  set -e
+  test "$(stat -c %U /tmp)" = node
+  d="$(mktemp -d /tmp/transcode-XXXXXX)"
+  echo ok >"$d/probe"
+  rm -rf "$d"
+' || die "the worker cannot write to /tmp with a read-only root filesystem"
+ok "/tmp is a writable volume for the worker user"
+
 info "smoke test: the worker refuses to start without configuration (code loads)"
 set +e
 logs="$(docker run --rm "$image" 2>&1)"

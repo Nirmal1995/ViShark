@@ -530,6 +530,9 @@ The owner chose ECS Fargate Spot for running the worker on AWS (6b). 6a builds a
 ### Errors encountered
 
 - First run on AWS: every launch failed with `InvalidParameterException: cannot specify startedBy with other arguments`. ECS `ListTasks` accepts `startedBy` only as the sole filter, and the launcher also passed `family` and `desiredStatus`. The jobs stayed queued as designed. Fix: list by `cluster` and `startedBy` only (the default desired status already covers starting and running tasks). The fake ECS in the unit tests now enforces the same rule; with the old code three launcher tests fail.
+- Setup slip: the 6379 inbound rule was first added to `streamhub-worker` instead of `streamhub-dev-server`, so the worker timed out reaching Redis (`connect ETIMEDOUT`, retrying forever). Moved to the server's group. The runbook now has a check command for it.
+- Every job then failed with `EACCES: permission denied, mkdtemp '/tmp/...'`. Fargate creates the `/tmp` bind mount root-owned with mode 0755 unless the image declares the path as a `VOLUME`; the worker runs as `node`. Fix: the image owns `/tmp` for `node` and declares `VOLUME ["/tmp"]`, so ECS copies that owner and mode to the mount. CI now runs the image with a read-only root and a fresh `/tmp` volume, as Fargate does.
+- Two safeguards from those failures: the worker checks at startup that it can write its scratch directory and exits before taking a job if not (instead of burning every job's retries), and with idle exit on it gives up after `WORKER_REDIS_GIVE_UP_SECONDS` (default 300) without Redis instead of running, and costing, forever. Both checked by running the built worker as an unprivileged user.
 
 ### Validation done in the assistant sandbox
 

@@ -46,6 +46,12 @@ COPY --chown=root:root packages/shared/src packages/shared/src
 COPY --from=build --chown=root:root /app/apps/worker/dist apps/worker/dist
 
 # Code is root-owned and read-only to the "node" user (uid 1000). Scratch
-# files go to /tmp (on Fargate: the task's ephemeral storage).
+# files go to /tmp. On Fargate the root filesystem is read-only and /tmp is a
+# bind mount on the task's ephemeral storage, which ECS creates root-owned
+# with mode 0755 unless the image declares the path as a VOLUME: then the
+# owner and mode below are copied to it. Without this the worker cannot write
+# there (EACCES on mkdtemp).
+RUN chown node:node /tmp && chmod 1777 /tmp
 USER node
+VOLUME ["/tmp"]
 CMD ["node", "apps/worker/dist/main.js"]
