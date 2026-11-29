@@ -43,7 +43,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
 resource "aws_s3_bucket_lifecycle_configuration" "deploy" {
   bucket = aws_s3_bucket.this["deploy"].id
   rule {
-    id     = "expire-revisions"
+    id     = "90-days-expiry"
     status = "Enabled"
     filter {
       prefix = "streamhub-dev/"
@@ -63,6 +63,9 @@ resource "aws_s3_bucket_lifecycle_configuration" "uploads" {
     filter {}
     abort_incomplete_multipart_upload {
       days_after_initiation = 1
+    }
+    expiration {
+      expired_object_delete_marker = true
     }
   }
 }

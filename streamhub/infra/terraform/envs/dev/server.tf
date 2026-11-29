@@ -19,22 +19,27 @@ resource "aws_security_group" "dev_server" {
   name   = "streamhub-dev-server"
   vpc_id = data.aws_vpc.default.id
 
+  # Rules created by hand have no descriptions; adding one makes AWS revoke
+  # and re-add the rule, so they stay as they are (comments say what they are).
+
+  # Redis from the transcoding workers. The worker's group is looked up
+  # (data source): referring to the resource from both groups would be a
+  # dependency cycle.
   ingress {
-    description     = "Redis from the transcoding workers"
     from_port       = 6379
     to_port         = 6379
     protocol        = "tcp"
-    security_groups = [aws_security_group.worker.id]
+    security_groups = [data.aws_security_group.existing["streamhub-worker"].id]
   }
+  # AWS APIs, ECR, GitHub, Docker Hub; Cloudflare Tunnel's HTTP/2 fallback.
   egress {
-    description = "AWS APIs, ECR, GitHub, Docker Hub, Cloudflare Tunnel (HTTP/2 fallback)"
     from_port   = 443
     to_port     = 443
     protocol    = "tcp"
     cidr_blocks = ["0.0.0.0/0"]
   }
+  # MongoDB Atlas.
   egress {
-    description = "MongoDB Atlas"
     from_port   = 27017
     to_port     = 27017
     protocol    = "tcp"
@@ -69,22 +74,19 @@ resource "aws_security_group" "worker" {
   name   = "streamhub-worker"
   vpc_id = data.aws_vpc.default.id
 
+  # AWS APIs, ECR, S3.
   egress {
-    description = "AWS APIs, ECR, S3"
     from_port   = 443
     to_port     = 443
     protocol    = "tcp"
     cidr_blocks = ["0.0.0.0/0"]
   }
-  # Redis on the dev server. The VPC range rather than the server's group:
-  # two groups referring to each other inline would be a dependency cycle.
-  # The server's inbound rule still admits only this group.
   egress {
-    description = "Redis on the dev server"
-    from_port   = 6379
-    to_port     = 6379
-    protocol    = "tcp"
-    cidr_blocks = [data.aws_vpc.default.cidr_block]
+    description     = "Redis Server on Dev Server"
+    from_port       = 6379
+    to_port         = 6379
+    protocol        = "tcp"
+    security_groups = [aws_security_group.dev_server.id]
   }
 
   lifecycle {
@@ -111,8 +113,14 @@ resource "aws_instance" "dev" {
     http_put_response_hop_limit = 2 # ADR-045: containers use the instance role
   }
 
+  # CodeDeploy finds the server by Application and Enviroment (spelled that
+  # way when the server was launched; the deployment group matches it). They
+  # override the provider's default tags. Renaming them means changing the
+  # deployment group in the same apply.
   tags = {
-    Name = "streamhub-dev"
+    Name        = "streamhub-dev"
+    Application = "streamhub-dev"
+    Enviroment  = "dev"
   }
 
   lifecycle {
@@ -150,14 +158,18 @@ resource "aws_codedeploy_deployment_group" "dev" {
     deployment_option = "WITHOUT_TRAFFIC_CONTROL"
   }
 
+  # Two tag sets: an instance must match both (AND). Same values as the
+  # server's tags above.
   ec2_tag_set {
     ec2_tag_filter {
       key   = "Application"
-      value = "streamhub"
+      value = "streamhub-dev"
       type  = "KEY_AND_VALUE"
     }
+  }
+  ec2_tag_set {
     ec2_tag_filter {
-      key   = "Environment"
+      key   = "Enviroment"
       value = "dev"
       type  = "KEY_AND_VALUE"
     }

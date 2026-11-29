@@ -65,7 +65,7 @@ import {
 
 import {
   to = aws_iam_role_policy.github_deploy
-  id = "${local.github_deploy_role_name}:deploy-dev"
+  id = "${local.github_deploy_role_name}:deploy-devPolicy"
 }
 
 import {

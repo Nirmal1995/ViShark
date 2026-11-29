@@ -221,6 +221,8 @@ data "aws_iam_policy_document" "apply_iam" {
     resources = [
       "arn:aws:iam::${local.account_id}:role/streamhub-*",
       "arn:aws:iam::${local.account_id}:instance-profile/streamhub-*",
+      # The deploy workflow's role, created by hand before the naming scheme.
+      "arn:aws:iam::${local.account_id}:role/deploy-dev",
     ]
   }
   statement {

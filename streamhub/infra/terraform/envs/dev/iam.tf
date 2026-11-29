@@ -10,7 +10,7 @@ resource "aws_iam_role" "github_deploy" {
 }
 
 resource "aws_iam_role_policy" "github_deploy" {
-  name   = "deploy-dev"
+  name   = "deploy-devPolicy" # named in the console
   role   = aws_iam_role.github_deploy.id
   policy = local.policy["github-deploy-role.permissions"]
 }
