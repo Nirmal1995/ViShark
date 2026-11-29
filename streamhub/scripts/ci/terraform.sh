@@ -53,7 +53,9 @@ summary() {
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   { echo "### Terraform plan (dev, ${mode})"; summary; echo
     echo '<details><summary>Plan output</summary>'; echo; echo '```'
-    sed -n '/Terraform will perform\|No changes\|Terraform used the selected/,$p' .logs/terraform-plan.txt | head -c 60000
+    # Captured first: piping into head under pipefail fails on SIGPIPE.
+    plan_text="$(sed -n '/Terraform will perform\|No changes\|Terraform used the selected/,$p' .logs/terraform-plan.txt)"
+    printf '%s\n' "${plan_text:0:60000}"
     echo '```'; echo '</details>'; } >> "$GITHUB_STEP_SUMMARY"
 fi
 
