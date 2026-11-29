@@ -38,8 +38,17 @@ fingerprint="$(gpg --batch --quiet --with-colons --show-keys hashicorp.asc 2>/de
 [ "$fingerprint" = "$HASHICORP_KEY_FINGERPRINT" ] ||
   { echo "HashiCorp release key fingerprint mismatch: got '${fingerprint}'" >&2; exit 1; }
 gpg --batch --quiet --dearmor < hashicorp.asc > hashicorp.gpg
-command -v gpgv >/dev/null || { echo "gpgv is required to check the signature" >&2; exit 1; }
-gpgv --quiet --keyring "$work/hashicorp.gpg" "terraform_${VERSION}_SHA256SUMS.72D7468F.sig" "terraform_${VERSION}_SHA256SUMS"
+sig="terraform_${VERSION}_SHA256SUMS.72D7468F.sig"
+sums="terraform_${VERSION}_SHA256SUMS"
+if command -v gpgv >/dev/null; then
+  gpgv --quiet --keyring "$work/hashicorp.gpg" "$sig" "$sums"
+else
+  # CloudShell ships GnuPG without gpgv: plain gpg against that one key file,
+  # never starting an agent. The fingerprint was checked above, so trusting
+  # this key is safe.
+  gpg --batch --quiet --no-autostart --no-default-keyring --keyring "$work/hashicorp.gpg" \
+    --trust-model always --verify "$sig" "$sums"
+fi
 grep " ${zip}\$" "terraform_${VERSION}_SHA256SUMS" | sha256sum --check --quiet
 
 mkdir -p "$DEST"
