@@ -527,6 +527,10 @@ The owner chose ECS Fargate Spot for running the worker on AWS (6b). 6a builds a
 - CD: CI saves the worker image too; the deploy pushes it to `streamhub-worker` and registers the next task definition revision with the tested digest (`scripts/cd/register-worker.sh`). Both steps are skipped until `WORKER_TASK_FAMILY` is set.
 - Runbook step 11; ADR-048.
 
+### Errors encountered
+
+- First run on AWS: every launch failed with `InvalidParameterException: cannot specify startedBy with other arguments`. ECS `ListTasks` accepts `startedBy` only as the sole filter, and the launcher also passed `family` and `desiredStatus`. The jobs stayed queued as designed. Fix: list by `cluster` and `startedBy` only (the default desired status already covers starting and running tasks). The fake ECS in the unit tests now enforces the same rule; with the old code three launcher tests fail.
+
 ### Validation done in the assistant sandbox
 
 - `pnpm check`: API unit tests including 5 new launcher tests against a fake ECS (Spot first, on-demand fallback, nothing to do, task cap and throttling, errors swallowed) and the configuration rules; worker unit tests including both Redis configuration forms.
@@ -538,7 +542,7 @@ The owner chose ECS Fargate Spot for running the worker on AWS (6b). 6a builds a
 
 | Criterion                                                                    | Result (owner) |
 | ---------------------------------------------------------------------------- | -------------- |
-| Deploy pushes the worker image and registers a new task definition revision  | pending        |
+| Deploy pushes the worker image and registers a new task definition revision  | passed         |
 | An upload on the dev server starts a Fargate Spot task within about a minute | pending        |
 | The video becomes READY and plays as HLS                                     | pending        |
 | The task stops by itself after about two idle minutes                        | pending        |

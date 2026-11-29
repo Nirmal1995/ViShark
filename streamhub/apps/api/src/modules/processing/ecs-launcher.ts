@@ -46,14 +46,11 @@ export function createEcsLauncher(deps: {
   let inFlight: Promise<void> | null = null;
 
   async function runningTasks(): Promise<number> {
-    // RUNNING desired status covers PROVISIONING, PENDING and RUNNING tasks.
+    // ECS accepts startedBy only as the sole filter (no family, no
+    // desiredStatus). The default desired status, RUNNING, already covers
+    // PROVISIONING, PENDING and RUNNING tasks, and only this API uses the tag.
     const result = await ecs.send(
-      new ListTasksCommand({
-        cluster: config.ECS_CLUSTER,
-        family: config.ECS_TASK_FAMILY,
-        startedBy: STARTED_BY,
-        desiredStatus: 'RUNNING',
-      }),
+      new ListTasksCommand({ cluster: config.ECS_CLUSTER, startedBy: STARTED_BY }),
     );
     return result.taskArns?.length ?? 0;
   }
