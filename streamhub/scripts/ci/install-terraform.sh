@@ -12,6 +12,9 @@ trap 'echo "install-terraform.sh: failed at line $LINENO" >&2' ERR
 VERSION="${1:-${TERRAFORM_VERSION:-1.17.2}}"
 DEST="${2:-$HOME/.local/bin}"
 HASHICORP_KEY_FINGERPRINT=C874011F0AB405110D02105534365D9472D7468F
+# Linux packages (rpm/apt) are signed with a separate key, also published on
+# HashiCorp's security page (current since September 2026).
+HASHICORP_PACKAGE_KEY_FINGERPRINT=D55C0D1AC78A8D8126CB631CFC9CA96ACA026560
 
 case "$(uname -m)" in
   x86_64) ARCH=amd64 ;;
@@ -27,8 +30,13 @@ if ! command -v gpgv >/dev/null && command -v dnf >/dev/null; then
     sudo curl -fsSL -o /etc/yum.repos.d/hashicorp.repo https://rpm.releases.hashicorp.com/AmazonLinux/hashicorp.repo
     sudo dnf install -y -q "terraform-${VERSION}"
   fi
-  rpm -q gpg-pubkey --qf '%{version}\n' | grep -qi "^${HASHICORP_KEY_FINGERPRINT: -8}\$" ||
-    { echo "the package key dnf trusted is not HashiCorp's release key" >&2; exit 1; }
+  # The key dnf imported and verified the package with must be HashiCorp's
+  # package key: compare its full fingerprint, not just the short ID.
+  key_id="$(echo "${HASHICORP_PACKAGE_KEY_FINGERPRINT: -8}" | tr 'A-F' 'a-f')"
+  installed="$(rpm -q "gpg-pubkey-${key_id}" --qf '%{description}' 2>/dev/null |
+    gpg --batch --quiet --with-colons --show-keys 2>/dev/null | awk -F: '/^fpr:/ {print $10; exit}')"
+  [ "$installed" = "$HASHICORP_PACKAGE_KEY_FINGERPRINT" ] ||
+    { echo "dnf did not verify Terraform with HashiCorp's package key (got '${installed}')" >&2; exit 1; }
   terraform version
   exit 0
 fi
