@@ -40,6 +40,10 @@ services:
   redis:
     image: redis:8.4-alpine
     command: ['redis-server', '/usr/local/etc/redis/redis.conf']
+    # Private address only (written by after-install): Fargate worker tasks
+    # reach the queues over the VPC; the security group admits only them.
+    ports:
+      - '${PRIVATE_IP:?set by after-install}:6379:6379'
     volumes:
       - /etc/streamhub/redis.conf:/usr/local/etc/redis/redis.conf:ro
       - redis-data:/data
@@ -55,7 +59,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 96m
+          memory: 128m
     restart: unless-stopped
     logging: *logging
 

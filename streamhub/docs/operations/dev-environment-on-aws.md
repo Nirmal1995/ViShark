@@ -4,15 +4,21 @@ Builds everything the pipeline in [cicd-github-actions.md](cicd-github-actions.m
 
 Names used throughout (they appear in the IAM policies, so keep them or change both):
 
-| Thing                  | Name                                                                      |
-| ---------------------- | ------------------------------------------------------------------------- |
-| ECR repository         | `streamhub-api`                                                           |
-| S3 bucket (revisions)  | `streamhub-dev-deploy-<ACCOUNT_ID>`                                       |
-| SSM parameter path     | `/streamhub/dev/`                                                         |
-| CodeDeploy application | `streamhub`, deployment group `streamhub-dev`                             |
-| IAM roles              | `streamhub-github-deploy`, `streamhub-dev-server`, `streamhub-codedeploy` |
-| S3 bucket (uploads)    | `streamhub-dev-uploads-<ACCOUNT_ID>` (step 10)                            |
-| EC2 tags               | `Application=streamhub`, `Environment=dev`                                |
+| Thing                   | Name                                                                      |
+| ----------------------- | ------------------------------------------------------------------------- |
+| ECR repository          | `streamhub-api`                                                           |
+| S3 bucket (revisions)   | `streamhub-dev-deploy-<ACCOUNT_ID>`                                       |
+| SSM parameter path      | `/streamhub/dev/`                                                         |
+| CodeDeploy application  | `streamhub`, deployment group `streamhub-dev`                             |
+| IAM roles               | `streamhub-github-deploy`, `streamhub-dev-server`, `streamhub-codedeploy` |
+| S3 bucket (uploads)     | `streamhub-dev-uploads-<ACCOUNT_ID>` (step 10)                            |
+| S3 bucket (media)       | `streamhub-dev-media-<ACCOUNT_ID>` (step 11)                              |
+| ECR repository (worker) | `streamhub-worker` (step 11)                                              |
+| ECS                     | cluster `streamhub-dev`, task definition `streamhub-worker` (step 11)     |
+| IAM roles (worker)      | `streamhub-worker-task`, `streamhub-worker-execution` (step 11)           |
+| Security group          | `streamhub-worker` (step 11)                                              |
+| Log group               | `/streamhub/dev/worker` (step 11)                                         |
+| EC2 tags                | `Application=streamhub`, `Environment=dev`                                |
 
 Policy files are in `infra/aws/`. Before pasting one, replace `<ACCOUNT_ID>` with your 12-digit account ID (top-right menu in the console).
 
@@ -197,6 +203,65 @@ Check from a Session Manager shell after the next deploy:
 sudo docker logs streamhub-api-1 2>&1 | grep -E '"msg":"storage (reachable|not reachable)"'
 ```
 
+## 11. Worker on ECS Fargate Spot (Phase 6b)
+
+The worker runs as Fargate tasks that the API starts when transcode jobs wait, and that stop after two idle minutes (ADR-048). Merging Phase 6b before this step is safe: the worker steps in the deploy are skipped until the GitHub variables exist, and the API keeps queueing jobs. Use **CloudShell** in eu-west-1 for the commands; replace `<ACCOUNT_ID>` with your 12-digit ID.
+
+1. **Fargate Spot quota.** Service Quotas > AWS Fargate > "Fargate Spot vCPU resource count": the applied value must be at least 2 (one task uses 2 vCPUs). Request 8 if it is lower.
+2. **ECR repository** `streamhub-worker`: same settings as `streamhub-api` (immutable tags, AES-256, the same lifecycle policy from `infra/aws/ecr-lifecycle-policy.json`).
+3. **Media bucket** `streamhub-dev-media-<ACCOUNT_ID>`: same settings as the uploads bucket (block all public access, bucket owner enforced, SSE-S3, no versioning). CORS: paste `infra/aws/s3/media-bucket.cors.json` (GET from the web origin, for HLS players).
+4. **Log group** (14 days keeps the cost near zero):
+
+   ```bash
+   aws logs create-log-group --log-group-name /streamhub/dev/worker
+   aws logs put-retention-policy --log-group-name /streamhub/dev/worker --retention-in-days 14
+   ```
+
+5. **Two roles**, both with the trust policy `infra/aws/iam/ecs-tasks.trust.json` (IAM > Roles > Create role > Custom trust policy), each with one inline policy:
+   - `streamhub-worker-execution`, inline `pull-and-log`: `infra/aws/iam/worker-execution-role.permissions.json`. ECS uses it to pull the image, write logs and inject the Redis password.
+   - `streamhub-worker-task`, inline `transcode`: `infra/aws/iam/worker-task-role.permissions.json`. The worker itself: read sources, write HLS output, nothing else.
+6. **Security groups.**
+   - New group `streamhub-worker` (default VPC): no inbound rules; outbound **HTTPS 443 to 0.0.0.0/0** and **Custom TCP 6379 to the security group `streamhub-dev-server`** (delete the default "All traffic" rule).
+   - Group `streamhub-dev-server`: add one inbound rule, **Custom TCP 6379 from the security group `streamhub-worker`**. Nothing else gets in; Redis still needs its password.
+7. **Cluster** (Fargate only, no instances to manage; Container Insights off to keep costs at zero):
+
+   ```bash
+   aws ecs create-cluster --cluster-name streamhub-dev --capacity-providers FARGATE FARGATE_SPOT \
+     --default-capacity-provider-strategy capacityProvider=FARGATE_SPOT,weight=1
+   ```
+
+8. **Task definition, first revision.** Look up the dev server's private IP (EC2 > `streamhub-dev` > Details > Private IPv4 address), then:
+
+   ```bash
+   curl -fsSLo td.json https://raw.githubusercontent.com/Nirmal1995/ViShark/main/streamhub/infra/aws/ecs/worker-task-definition.json
+   sed -i 's/<ACCOUNT_ID>/123456789012/g; s/<DEV_SERVER_PRIVATE_IP>/172.31.0.10/g' td.json
+   grep -c '<' td.json   # must print 0
+   aws ecs register-task-definition --cli-input-json file://td.json --query taskDefinition.taskDefinitionArn
+   ```
+
+   The image in this first revision (`streamhub-worker:bootstrap`) does not exist yet; the next deploy registers revision 2 with the tested image digest.
+
+9. **Permissions for the API and the pipeline.** Replace the inline policies with the updated files (account ID filled in):
+   - `streamhub-dev-server` / `run-streamhub-dev`: `infra/aws/iam/dev-server-role.permissions.json` (adds: read the media bucket, start and count worker tasks in `streamhub-dev`, pass the two worker roles to ECS).
+   - `deploy-dev` (the GitHub role) / its inline policy: `infra/aws/iam/github-deploy-role.permissions.json` (adds: push to `streamhub-worker`, read and register the worker task definition, pass the two worker roles to ECS).
+10. **SSM parameters** (all type **String**; they hold account-specific IDs, not secrets):
+
+    | Name                                 | Value                                                          |
+    | ------------------------------------ | -------------------------------------------------------------- |
+    | `/streamhub/dev/S3_BUCKET_MEDIA`     | `streamhub-dev-media-<ACCOUNT_ID>`                             |
+    | `/streamhub/dev/WORKER_LAUNCHER`     | `ecs`                                                          |
+    | `/streamhub/dev/ECS_CLUSTER`         | `streamhub-dev`                                                |
+    | `/streamhub/dev/ECS_TASK_FAMILY`     | `streamhub-worker`                                             |
+    | `/streamhub/dev/ECS_SUBNETS`         | two or more default-VPC subnet IDs, comma-separated, no spaces |
+    | `/streamhub/dev/ECS_SECURITY_GROUPS` | the ID of `streamhub-worker` (`sg-...`)                        |
+
+    Subnet IDs: `aws ec2 describe-subnets --filters Name=default-for-az,Values=true --query 'Subnets[].SubnetId' --output text | tr '\t' ','`.
+
+11. **GitHub variables** (Settings > Secrets and variables > Actions > Variables): `WORKER_ECR_REPOSITORY` = `streamhub-worker`, `WORKER_TASK_FAMILY` = `streamhub-worker`.
+12. **Deploy:** Actions > Deploy (dev) > Run workflow (`main`). The run pushes the worker image, registers revision 2, and redeploys the API with the new settings.
+
+Check it end to end with `scripts/dev/upload-and-play.sh` (Day-to-day below): within about a minute of the upload a task appears in ECS > `streamhub-dev` > Tasks, its logs show in CloudWatch under `/streamhub/dev/worker`, the video becomes READY, playback reports `kind: hls`, and about two minutes later the task stops by itself.
+
 ## Day-to-day
 
 **Check uploads and playback end to end** (no web app needed): from a Session Manager shell on the server, fetch `scripts/dev/upload-and-play.sh` from the repository and run it with an administrator account and any MP4. It signs in, uploads the file in parts straight to S3 with the pre-signed URLs, completes and verifies the upload, checks a range request (`206`) and prints a signed URL you can open in a browser to watch the video.
@@ -209,4 +274,4 @@ bash upload-and-play.sh admin@example.com ./clip.mp4
 - **Stop the instance** when you are not working (EC2 > Instance state > Stop). Containers restart on boot (`restart: unless-stopped`); a merge while it is stopped fails at the deploy step: start it and re-run the workflow.
 - Redeploy without a code change: Actions > Deploy (dev) > Run workflow.
 - Rotate a secret: update the parameter, then redeploy (the hook rewrites `/etc/streamhub/secrets.env`).
-- Tear everything down: delete the deployment group and application, terminate the instance, release the Elastic IP, delete the ECR repository, empty and delete both buckets, delete the parameters and the three roles and the OIDC provider, delete the Atlas user and access-list entry.
+- Tear everything down: delete the deployment group and application, terminate the instance, release the Elastic IP, delete the ECR repository, empty and delete both buckets, delete the ECS cluster, deregister the task definitions, delete the worker roles, security group, log group and the `streamhub-worker` repository, delete the parameters and the three roles and the OIDC provider, delete the Atlas user and access-list entry.

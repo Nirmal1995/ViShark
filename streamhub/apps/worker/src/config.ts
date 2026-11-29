@@ -13,7 +13,16 @@ const schema = z
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
 
-    REDIS_URL: z.string().regex(/^rediss?:\/\//, 'must start with redis:// or rediss://'),
+    // Either a full URL (local), or host, port and password (Fargate: the
+    // password is injected from SSM as its own secret, never in the task
+    // definition or a URL in plain sight).
+    REDIS_URL: z
+      .string()
+      .regex(/^rediss?:\/\//, 'must start with redis:// or rediss://')
+      .optional(),
+    REDIS_HOST: z.string().min(1).optional(),
+    REDIS_PORT: z.coerce.number().int().min(1).max(65_535).default(6379),
+    REDIS_PASSWORD: z.string().min(1).optional(),
 
     // Same rules as the API: endpoint and keys locally, role credentials on AWS.
     S3_ENDPOINT: z.url({ protocol: /^https?$/ }).optional(),
@@ -43,6 +52,13 @@ const schema = z
     TRANSCODE_STEP_TIMEOUT_SECONDS: z.coerce.number().int().min(10).max(21_600).default(3600),
   })
   .superRefine((env, ctx) => {
+    if (!env.REDIS_URL && !env.REDIS_HOST) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['REDIS_URL'],
+        message: 'set REDIS_URL, or REDIS_HOST (with REDIS_PASSWORD)',
+      });
+    }
     if (Boolean(env.S3_ACCESS_KEY_ID) !== Boolean(env.S3_SECRET_ACCESS_KEY)) {
       ctx.addIssue({
         code: 'custom',
@@ -54,6 +70,13 @@ const schema = z
   });
 
 export type WorkerConfig = z.infer<typeof schema>;
+
+/** The Redis URL from either form of configuration. */
+export function redisUrl(config: WorkerConfig): string {
+  if (config.REDIS_URL) return config.REDIS_URL;
+  const auth = config.REDIS_PASSWORD ? `:${encodeURIComponent(config.REDIS_PASSWORD)}@` : '';
+  return `redis://${auth}${config.REDIS_HOST}:${config.REDIS_PORT}/0`;
+}
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
   const result = schema.safeParse(env);

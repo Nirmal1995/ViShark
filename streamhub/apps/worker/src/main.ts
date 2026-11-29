@@ -2,7 +2,7 @@ import { QUEUE_NAMES, transcodeResultSchema } from '@streamhub/contracts';
 import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { pino } from 'pino';
-import { loadConfig } from './config.ts';
+import { loadConfig, redisUrl } from './config.ts';
 import { createProcessor } from './processor.ts';
 import { createS3Client } from './storage.ts';
 
@@ -20,7 +20,7 @@ const logger = pino({
 });
 
 // BullMQ needs blocking commands to wait for jobs indefinitely.
-const connection = new Redis(config.REDIS_URL, { maxRetriesPerRequest: null });
+const connection = new Redis(redisUrl(config), { maxRetriesPerRequest: null });
 connection.on('error', (err: Error) =>
   logger.warn({ err: { message: err.message } }, 'redis error'),
 );

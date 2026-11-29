@@ -43,6 +43,25 @@ describe('loadConfig', () => {
     ).toThrowError(/UPLOAD_PART_SIZE_BYTES/);
   });
 
+  it('needs the ECS settings when the API starts worker tasks itself', () => {
+    expect(loadConfig(base).WORKER_LAUNCHER).toBe('none');
+    expect(() => loadConfig({ ...base, WORKER_LAUNCHER: 'ecs' })).toThrowError(
+      /ECS_CLUSTER: is required when WORKER_LAUNCHER=ecs/,
+    );
+    const ecs = loadConfig({
+      ...base,
+      WORKER_LAUNCHER: 'ecs',
+      ECS_CLUSTER: 'streamhub-dev',
+      ECS_TASK_FAMILY: 'streamhub-worker',
+      ECS_SUBNETS: 'subnet-0a1b2c3d,subnet-0e4f5a6b',
+      ECS_SECURITY_GROUPS: 'sg-0123abcd',
+    });
+    expect(ecs).toMatchObject({ ECS_ASSIGN_PUBLIC_IP: true, ECS_MAX_TASKS: 1 });
+    expect(() => loadConfig({ ...base, ECS_SUBNETS: 'subnet-1; rm -rf /' })).toThrowError(
+      /ECS_SUBNETS/,
+    );
+  });
+
   it('rejects a MONGO_URL without a database name', () => {
     for (const url of [
       'mongodb+srv://u:p@cluster0.abc.mongodb.net/?retryWrites=true',

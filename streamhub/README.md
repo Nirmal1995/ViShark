@@ -2,7 +2,7 @@
 
 A video streaming platform built as a production-oriented engineering project: React, Node.js, MongoDB, S3-compatible object storage, FFmpeg/HLS, Redis/BullMQ, Docker, with AWS deployment planned for a later stage.
 
-> **Status: Phase 6a (transcoding worker).** Monorepo tooling, local infrastructure, the API foundation, full authentication (sessions, CSRF, RBAC, email flows, admin two-factor), categories, video records with validated status changes, the catalogue, an audit log, direct-to-storage multipart uploads with verification and expiry, playback through signed storage URLs with watch history and favourites, and an FFmpeg worker that turns uploads into adaptive HLS (several qualities, no upscaling) with HLS playback, plus CI/CD with GitHub Actions to an AWS dev environment. Running the worker on AWS (ECS Fargate Spot) and the web app come next. See [the roadmap](docs/architecture/phase-0-environment-and-plan.md#5-implementation-roadmap).
+> **Status: Phase 6b (worker on ECS Fargate).** Monorepo tooling, local infrastructure, the API foundation, full authentication (sessions, CSRF, RBAC, email flows, admin two-factor), categories, video records with validated status changes, the catalogue, an audit log, direct-to-storage multipart uploads with verification and expiry, playback through signed storage URLs with watch history and favourites, and an FFmpeg worker that turns uploads into adaptive HLS (several qualities, no upscaling) with HLS playback, plus CI/CD with GitHub Actions to an AWS dev environment. On AWS the worker runs as Fargate Spot tasks that the API starts when work waits. The web app comes next. See [the roadmap](docs/architecture/phase-0-environment-and-plan.md#5-implementation-roadmap).
 
 ## Prerequisites
 

@@ -1,0 +1,94 @@
+{
+  "family": "streamhub-worker",
+  "taskRoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/streamhub-worker-task",
+  "executionRoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/streamhub-worker-execution",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+  "cpu": "2048",
+  "memory": "4096",
+  "runtimePlatform": {
+    "operatingSystemFamily": "LINUX",
+    "cpuArchitecture": "X86_64"
+  },
+  "ephemeralStorage": {
+    "sizeInGiB": 30
+  },
+  "containerDefinitions": [
+    {
+      "name": "worker",
+      "image": "<ACCOUNT_ID>.dkr.ecr.eu-west-1.amazonaws.com/streamhub-worker:bootstrap",
+      "essential": true,
+      "readonlyRootFilesystem": true,
+      "mountPoints": [
+        {
+          "sourceVolume": "scratch",
+          "containerPath": "/tmp"
+        }
+      ],
+      "stopTimeout": 120,
+      "environment": [
+        {
+          "name": "NODE_ENV",
+          "value": "production"
+        },
+        {
+          "name": "REDIS_HOST",
+          "value": "<DEV_SERVER_PRIVATE_IP>"
+        },
+        {
+          "name": "REDIS_PORT",
+          "value": "6379"
+        },
+        {
+          "name": "S3_REGION",
+          "value": "eu-west-1"
+        },
+        {
+          "name": "S3_BUCKET_UPLOADS",
+          "value": "streamhub-dev-uploads-<ACCOUNT_ID>"
+        },
+        {
+          "name": "S3_BUCKET_MEDIA",
+          "value": "streamhub-dev-media-<ACCOUNT_ID>"
+        },
+        {
+          "name": "WORKER_CONCURRENCY",
+          "value": "1"
+        },
+        {
+          "name": "WORKER_IDLE_EXIT_SECONDS",
+          "value": "120"
+        },
+        {
+          "name": "FFMPEG_PRESET",
+          "value": "veryfast"
+        }
+      ],
+      "secrets": [
+        {
+          "name": "REDIS_PASSWORD",
+          "valueFrom": "arn:aws:ssm:eu-west-1:<ACCOUNT_ID>:parameter/streamhub/dev/REDIS_PASSWORD"
+        }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/streamhub/dev/worker",
+          "awslogs-region": "eu-west-1",
+          "awslogs-stream-prefix": "worker"
+        }
+      },
+      "linuxParameters": {
+        "capabilities": {
+          "drop": ["ALL"]
+        },
+        "initProcessEnabled": true
+      }
+    }
+  ],
+  "volumes": [
+    {
+      "name": "scratch"
+    }
+  ]
+}

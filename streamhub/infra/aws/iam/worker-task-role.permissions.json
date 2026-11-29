@@ -1,0 +1,17 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadSourcesOnly",
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": "arn:aws:s3:::streamhub-dev-uploads-<ACCOUNT_ID>/videos/*/source/*"
+    },
+    {
+      "Sid": "WriteHlsOutputOnly",
+      "Effect": "Allow",
+      "Action": ["s3:PutObject", "s3:DeleteObject"],
+      "Resource": "arn:aws:s3:::streamhub-dev-media-<ACCOUNT_ID>/videos/*/hls/*"
+    }
+  ]
+}
