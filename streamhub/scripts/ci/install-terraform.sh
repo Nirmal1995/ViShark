@@ -7,6 +7,7 @@
 # Usage: install-terraform.sh [version] [install-dir]
 # Used by the Terraform workflow and by bootstrap.sh in AWS CloudShell.
 set -euo pipefail
+trap 'echo "install-terraform.sh: failed at line $LINENO" >&2' ERR
 
 VERSION="${1:-${TERRAFORM_VERSION:-1.17.2}}"
 DEST="${2:-$HOME/.local/bin}"
@@ -28,12 +29,17 @@ curl -fsSLO "$base/terraform_${VERSION}_SHA256SUMS"
 curl -fsSLO "$base/terraform_${VERSION}_SHA256SUMS.72D7468F.sig"
 curl -fsSL https://www.hashicorp.com/.well-known/pgp-key.txt -o hashicorp.asc
 
+# No keyring import and no gpg-agent (AWS CloudShell's minimal GnuPG has
+# none): read the key's fingerprint straight from the file, then check the
+# signature with gpgv against that single key.
 export GNUPGHOME="$work/gnupg"
 mkdir -m 700 "$GNUPGHOME"
-gpg --batch --quiet --import hashicorp.asc
-gpg --batch --quiet --fingerprint --with-colons "$HASHICORP_KEY_FINGERPRINT" | grep -q "^fpr:::::::::${HASHICORP_KEY_FINGERPRINT}:" ||
-  { echo "HashiCorp release key not found or fingerprint changed" >&2; exit 1; }
-gpg --batch --quiet --verify "terraform_${VERSION}_SHA256SUMS.72D7468F.sig" "terraform_${VERSION}_SHA256SUMS"
+fingerprint="$(gpg --batch --quiet --with-colons --show-keys hashicorp.asc 2>/dev/null | awk -F: '/^fpr:/ {print $10; exit}')"
+[ "$fingerprint" = "$HASHICORP_KEY_FINGERPRINT" ] ||
+  { echo "HashiCorp release key fingerprint mismatch: got '${fingerprint}'" >&2; exit 1; }
+gpg --batch --quiet --dearmor < hashicorp.asc > hashicorp.gpg
+command -v gpgv >/dev/null || { echo "gpgv is required to check the signature" >&2; exit 1; }
+gpgv --quiet --keyring "$work/hashicorp.gpg" "terraform_${VERSION}_SHA256SUMS.72D7468F.sig" "terraform_${VERSION}_SHA256SUMS"
 grep " ${zip}\$" "terraform_${VERSION}_SHA256SUMS" | sha256sum --check --quiet
 
 mkdir -p "$DEST"

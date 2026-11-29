@@ -11,6 +11,7 @@
 # Safe to run again: later runs use the state in the bucket and only apply
 # what Terraform shows and you confirm.
 set -euo pipefail
+trap 'echo "bootstrap.sh: failed at line $LINENO" >&2' ERR
 cd "$(dirname "$0")"
 here="$PWD"
 
