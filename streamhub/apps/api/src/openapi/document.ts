@@ -1,4 +1,20 @@
 import {
+  acceptInvitationBodySchema,
+  adminUserDtoSchema,
+  adminUsersQuerySchema,
+  courseDetailDtoSchema,
+  courseDtoSchema,
+  coursesQuerySchema,
+  createCourseBodySchema,
+  createLessonBodySchema,
+  enrolmentDtoSchema,
+  enrolStudentsBodySchema,
+  inviteUserBodySchema,
+  lessonDtoSchema,
+  reorderLessonsBodySchema,
+  setCourseTeachersBodySchema,
+  updateCourseBodySchema,
+  updateUserBodySchema,
   adminVideoDtoSchema,
   adminVideosQuerySchema,
   auditLogDtoSchema,
@@ -208,7 +224,17 @@ export function buildOpenApiDocument(version: string) {
         description:
           'Two-factor authentication (TOTP authenticator apps). Enrolment is for administrators.',
       },
-      { name: 'categories', description: 'Video categories (managed by administrators)' },
+      {
+        name: 'courses',
+        description:
+          'Courses (ADR-049): students see the courses they are enrolled in; teachers manage their courses’ lessons; administrators create courses, assign teachers and enrol students.',
+      },
+      {
+        name: 'accounts',
+        description:
+          'Account administration: invitations, roles and status. Public sign-up is off; people accept an invitation.',
+      },
+      { name: 'categories', description: 'Subjects (categories), managed by administrators' },
       {
         name: 'videos',
         description:
@@ -273,7 +299,7 @@ export function buildOpenApiDocument(version: string) {
           tags: ['auth'],
           summary: 'Register',
           description:
-            'Always 202 with the same body, whether or not the email is already registered (no account enumeration). New accounts receive a verification email; an existing owner receives a notice instead.',
+            'Only when public sign-up is on (AUTH_PUBLIC_REGISTRATION); otherwise 403 REGISTRATION_CLOSED, since accounts come from invitations (ADR-049). Always 202 with the same body, whether or not the email is already registered (no account enumeration). New accounts receive a verification email; an existing owner receives a notice instead.',
           requestBody: { required: true, content: json('RegisterBody') },
           responses: {
             '202': {
@@ -283,6 +309,27 @@ export function buildOpenApiDocument(version: string) {
               ),
             },
             ...errors('400', '403', '429', '503'),
+          },
+        },
+      },
+      '/api/v1/auth/accept-invitation': {
+        post: {
+          tags: ['auth'],
+          summary: 'Accept an invitation',
+          description:
+            'Sets the password of an invited account with the single-use token from the invitation email (the part after `#token=`). The account becomes active and its email counts as verified; then sign in.',
+          requestBody: { required: true, content: json('AcceptInvitationBody') },
+          responses: {
+            '200': {
+              description: 'Account activated',
+              content: message('Your account is ready. Please sign in.'),
+            },
+            '400': errorResponse(
+              'Invalid or expired token, or a weak password',
+              'INVALID_TOKEN',
+              'This link is invalid or has expired. Please request a new one.',
+            ),
+            ...errors('429'),
           },
         },
       },
@@ -601,6 +648,210 @@ export function buildOpenApiDocument(version: string) {
               'The code is incorrect or has already been used',
             ),
             ...errors('401', '403', '429'),
+          },
+        },
+      },
+      '/api/v1/admin/users': {
+        get: {
+          tags: ['accounts'],
+          summary: 'List accounts',
+          description: 'Newest first; filter by role, status, or the start of the email or name.',
+          security: sessionOnly,
+          parameters: queryParams(adminUsersQuerySchema),
+          responses: {
+            '200': { description: 'Accounts', content: pageOf('AdminUserDto') },
+            ...errors('400', '401', '403'),
+          },
+        },
+        post: {
+          tags: ['accounts'],
+          summary: 'Invite someone',
+          description:
+            'Creates an INVITED account with the chosen role and emails a single-use link to choose a password.',
+          security: authenticated,
+          requestBody: { required: true, content: json('InviteUserBody') },
+          responses: {
+            '201': { description: 'Invited', content: dataOf(ref('AdminUserDto')) },
+            '409': errorResponse(
+              'Email taken',
+              'EMAIL_TAKEN',
+              'An account with this email already exists',
+            ),
+            ...errors('400', '401', '403'),
+          },
+        },
+      },
+      '/api/v1/admin/users/{id}': {
+        patch: {
+          tags: ['accounts'],
+          summary: 'Change role or status',
+          description:
+            'Roles apply on the next request. Deactivating ends every session and withdraws pending invitations. You cannot change your own account.',
+          security: authenticated,
+          parameters: [idParam],
+          requestBody: { required: true, content: json('UpdateUserBody') },
+          responses: {
+            '200': { description: 'Updated', content: dataOf(ref('AdminUserDto')) },
+            '409': errorResponse(
+              'Not allowed',
+              'SELF_CHANGE',
+              'You cannot change your own role or status',
+            ),
+            ...errors('400', '401', '403', '404'),
+          },
+        },
+      },
+      '/api/v1/admin/users/{id}/invitation': {
+        post: {
+          tags: ['accounts'],
+          summary: 'Resend an invitation',
+          description: 'A new link replaces the previous one.',
+          security: authenticated,
+          parameters: [idParam],
+          responses: {
+            '202': { description: 'Sent', content: message('A new invitation has been sent.') },
+            '409': errorResponse(
+              'Already active',
+              'NOT_INVITED',
+              'This account has already been activated',
+            ),
+            ...errors('400', '401', '403', '404'),
+          },
+        },
+      },
+      '/api/v1/courses': {
+        get: {
+          tags: ['courses'],
+          summary: 'My courses',
+          description:
+            'Students: courses they are enrolled in. Teachers: courses they teach (and any they are enrolled in). Administrators: every course. Archived courses are visible to administrators only.',
+          security: sessionOnly,
+          parameters: queryParams(coursesQuerySchema),
+          responses: {
+            '200': { description: 'Courses', content: pageOf('CourseDto') },
+            ...errors('400', '401', '403'),
+          },
+        },
+        post: {
+          tags: ['courses'],
+          summary: 'Create a course',
+          security: authenticated,
+          requestBody: { required: true, content: json('CreateCourseBody') },
+          responses: {
+            '201': { description: 'Created', content: dataOf(ref('CourseDto')) },
+            ...errors('400', '401', '403'),
+          },
+        },
+      },
+      '/api/v1/courses/{id}': {
+        get: {
+          tags: ['courses'],
+          summary: 'A course with its lessons',
+          description:
+            'Lessons in order. Students see published, processed lessons; teachers and administrators see every lesson with its statuses. 404 for courses outside the user’s own.',
+          security: sessionOnly,
+          parameters: [idParam],
+          responses: {
+            '200': { description: 'Course', content: dataOf(ref('CourseDetailDto')) },
+            ...errors('400', '401', '403', '404'),
+          },
+        },
+        patch: {
+          tags: ['courses'],
+          summary: 'Edit or archive a course',
+          security: authenticated,
+          parameters: [idParam],
+          requestBody: { required: true, content: json('UpdateCourseBody') },
+          responses: {
+            '200': { description: 'Updated', content: dataOf(ref('CourseDto')) },
+            ...errors('400', '401', '403', '404'),
+          },
+        },
+      },
+      '/api/v1/courses/{id}/teachers': {
+        put: {
+          tags: ['courses'],
+          summary: 'Set the course’s teachers',
+          description:
+            'Replaces the list. Teachers must be active or invited TEACHER or ADMIN accounts.',
+          security: authenticated,
+          parameters: [idParam],
+          requestBody: { required: true, content: json('SetCourseTeachersBody') },
+          responses: {
+            '200': { description: 'Updated', content: dataOf(ref('CourseDto')) },
+            ...errors('400', '401', '403', '404'),
+          },
+        },
+      },
+      '/api/v1/courses/{id}/enrolments': {
+        get: {
+          tags: ['courses'],
+          summary: 'Students enrolled in the course',
+          description: 'For administrators and the course’s teachers.',
+          security: sessionOnly,
+          parameters: [idParam, ...queryParams(paginationQuerySchema)],
+          responses: {
+            '200': { description: 'Enrolments', content: pageOf('EnrolmentDto') },
+            ...errors('400', '401', '403', '404'),
+          },
+        },
+        post: {
+          tags: ['courses'],
+          summary: 'Enrol students',
+          description:
+            'Idempotent: students already enrolled are skipped. Only active or invited STUDENT accounts.',
+          security: authenticated,
+          parameters: [idParam],
+          requestBody: { required: true, content: json('EnrolStudentsBody') },
+          responses: {
+            '200': {
+              description: 'Enrolled',
+              content: dataOf({
+                type: 'object',
+                properties: { added: { type: 'integer', example: 3 } },
+              }),
+            },
+            ...errors('400', '401', '403', '404'),
+          },
+        },
+      },
+      '/api/v1/courses/{id}/enrolments/{userId}': {
+        delete: {
+          tags: ['courses'],
+          summary: 'Remove a student from the course',
+          description:
+            'Access ends at once; the student’s history and favourites keep the entries but hide them.',
+          security: authenticated,
+          parameters: [idParam, { ...idParam, name: 'userId' }],
+          responses: { '204': { description: 'Removed' }, ...errors('400', '401', '403', '404') },
+        },
+      },
+      '/api/v1/courses/{id}/lessons': {
+        post: {
+          tags: ['courses'],
+          summary: 'Add a lesson',
+          description:
+            'For the course’s teachers and administrators. Creates a draft video at the end of the course; upload its file with /admin/videos/{id}/upload, then publish it with /videos/{id}/publish.',
+          security: authenticated,
+          parameters: [idParam],
+          requestBody: { required: true, content: json('CreateLessonBody') },
+          responses: {
+            '201': { description: 'Created', content: dataOf(ref('AdminVideoDto')) },
+            ...errors('400', '401', '403', '404'),
+          },
+        },
+      },
+      '/api/v1/courses/{id}/lessons/order': {
+        put: {
+          tags: ['courses'],
+          summary: 'Reorder lessons',
+          description: 'The body lists every lesson of the course exactly once, in the new order.',
+          security: authenticated,
+          parameters: [idParam],
+          requestBody: { required: true, content: json('ReorderLessonsBody') },
+          responses: {
+            '200': { description: 'Reordered', content: dataOf(ref('CourseDetailDto')) },
+            ...errors('400', '401', '403', '404'),
           },
         },
       },
@@ -1061,6 +1312,20 @@ export function buildOpenApiDocument(version: string) {
         MfaDisableBody: body(mfaDisableBodySchema),
         MfaRecoveryCodesBody: body(mfaRecoveryCodesBodySchema),
         UserDto: schema(userDtoSchema),
+        AcceptInvitationBody: body(acceptInvitationBodySchema),
+        InviteUserBody: body(inviteUserBodySchema),
+        UpdateUserBody: body(updateUserBodySchema),
+        AdminUserDto: schema(adminUserDtoSchema),
+        CreateCourseBody: body(createCourseBodySchema),
+        UpdateCourseBody: body(updateCourseBodySchema),
+        SetCourseTeachersBody: body(setCourseTeachersBodySchema),
+        EnrolStudentsBody: body(enrolStudentsBodySchema),
+        CreateLessonBody: body(createLessonBodySchema),
+        ReorderLessonsBody: body(reorderLessonsBodySchema),
+        CourseDto: schema(courseDtoSchema),
+        LessonDto: schema(lessonDtoSchema),
+        CourseDetailDto: schema(courseDetailDtoSchema),
+        EnrolmentDto: schema(enrolmentDtoSchema),
         SessionDto: schema(sessionDtoSchema),
       },
       responses: {

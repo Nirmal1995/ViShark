@@ -277,6 +277,13 @@ curl -fsSLo upload-and-play.sh https://raw.githubusercontent.com/Nirmal1995/ViSh
 bash upload-and-play.sh admin@example.com ./clip.mp4
 ```
 
+**Check courses, roles and invitations end to end (Phase 7a)** with the same clip: the script invites a teacher and two students (links read from Mailpit), creates a course, lets the teacher upload and publish a lesson, and checks that only the enrolled student can watch it. Demo accounts get random passwords that are never shown.
+
+```bash
+curl -fsSLo course-demo.sh https://raw.githubusercontent.com/Nirmal1995/ViShark/main/streamhub/scripts/dev/course-demo.sh
+bash course-demo.sh admin@example.com ./clip.mp4
+```
+
 - **Stop the instance** when you are not working (EC2 > Instance state > Stop). Containers restart on boot (`restart: unless-stopped`); a merge while it is stopped fails at the deploy step: start it and re-run the workflow.
 - Redeploy without a code change: Actions > Deploy (dev) > Run workflow.
 - Rotate a secret: update the parameter, then redeploy (the hook rewrites `/etc/streamhub/secrets.env`).

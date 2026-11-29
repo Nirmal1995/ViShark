@@ -229,7 +229,7 @@ export function createAuthService(deps: {
      */
     async changePassword(userId: string, input: ChangePasswordBody): Promise<UserDocument> {
       const user = await UserModel.findById(userId).select('+passwordHash').exec();
-      if (!user || !(await hasher.verify(user.passwordHash, input.currentPassword))) {
+      if (!user?.passwordHash || !(await hasher.verify(user.passwordHash, input.currentPassword))) {
         throw new AppError(400, 'INVALID_CURRENT_PASSWORD', 'The current password is incorrect');
       }
       assertPasswordAcceptable(input.newPassword, user.email);
@@ -245,7 +245,7 @@ export function createAuthService(deps: {
     /** Deactivates the signed-in user's account after re-checking the password. */
     async deactivate(userId: string, password: string): Promise<void> {
       const user = await UserModel.findById(userId).select('+passwordHash').exec();
-      if (!user || !(await hasher.verify(user.passwordHash, password))) {
+      if (!user?.passwordHash || !(await hasher.verify(user.passwordHash, password))) {
         throw new AppError(400, 'INVALID_CURRENT_PASSWORD', 'The password is incorrect');
       }
       user.status = 'DEACTIVATED';
@@ -267,11 +267,14 @@ export function createAuthService(deps: {
       await throttle.assertAllowed(input.email);
 
       const user = await UserModel.findOne({ email: input.email }).select('+passwordHash').exec();
-      const valid = user
-        ? await hasher.verify(user.passwordHash, input.password)
+      // An invited account has no password yet: it fails exactly like an
+      // unknown email (same message, same work), until the invitation is accepted.
+      const passwordHash = user?.passwordHash;
+      const valid = passwordHash
+        ? await hasher.verify(passwordHash, input.password)
         : await hasher.verifyAgainstDummy(input.password);
 
-      if (!user || !valid) {
+      if (!user || !passwordHash || !valid) {
         await throttle.recordFailure(input.email);
         log.warn(
           { event: 'auth.login.failed', email: emailFingerprint(input.email) },
@@ -303,7 +306,7 @@ export function createAuthService(deps: {
         );
       }
 
-      if (hasher.needsRehash(user.passwordHash)) {
+      if (hasher.needsRehash(passwordHash)) {
         user.passwordHash = await hasher.hash(input.password);
         await user.save();
         log.info(

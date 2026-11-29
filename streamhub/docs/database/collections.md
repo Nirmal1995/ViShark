@@ -6,24 +6,24 @@ Status: collections are added here as each phase introduces them.
 
 ## users
 
-| Field                    | Type                      | Notes                                                                  |
-| ------------------------ | ------------------------- | ---------------------------------------------------------------------- |
-| `_id`                    | ObjectId                  |                                                                        |
-| `email`                  | string                    | required, trimmed, lowercase, max 254, **unique index**                |
-| `passwordHash`           | string                    | Argon2id encoded hash, `select: false` (never loaded unless asked for) |
-| `displayName`            | string                    | required, max 60                                                       |
-| `role`                   | `USER` \| `ADMIN`         | default `USER`                                                         |
-| `status`                 | `ACTIVE` \| `DEACTIVATED` | default `ACTIVE`                                                       |
-| `emailVerifiedAt`        | Date \| null              |                                                                        |
-| `passwordChangedAt`      | Date \| null              | set by password change/reset (Phase 3b)                                |
-| `lastLoginAt`            | Date \| null              | set when a sign-in completes (after the second factor if MFA is on)    |
-| `mfa.enabledAt`          | Date \| null              | two-factor on since; the only MFA field loaded by default              |
-| `mfa.secret`             | string \| null            | **encrypted** TOTP seed (`v1.` AES-256-GCM), `select: false`           |
-| `mfa.pendingSecret`      | string \| null            | encrypted seed during enrolment, `select: false`                       |
-| `mfa.pendingCreatedAt`   | Date \| null              | enrolment must be confirmed within 10 minutes, `select: false`         |
-| `mfa.lastUsedStep`       | number                    | last accepted 30-second step (replay protection), `select: false`      |
-| `mfa.recoveryCodeHashes` | string[]                  | HMAC-SHA256 of unused recovery codes, `select: false`                  |
-| `createdAt`, `updatedAt` | Date                      | Mongoose timestamps                                                    |
+| Field                    | Type                                   | Notes                                                                       |
+| ------------------------ | -------------------------------------- | --------------------------------------------------------------------------- |
+| `_id`                    | ObjectId                               |                                                                             |
+| `email`                  | string                                 | required, trimmed, lowercase, max 254, **unique index**                     |
+| `passwordHash`           | string \| null                         | Argon2id encoded hash, `select: false`; null while an invitation is pending |
+| `displayName`            | string                                 | required, max 60                                                            |
+| `role`                   | `STUDENT` \| `TEACHER` \| `ADMIN`      | default `STUDENT` (ADR-049; old `USER` accounts are migrated to `STUDENT`)  |
+| `status`                 | `INVITED` \| `ACTIVE` \| `DEACTIVATED` | `INVITED` until the person accepts the invitation and sets a password       |
+| `emailVerifiedAt`        | Date \| null                           |                                                                             |
+| `passwordChangedAt`      | Date \| null                           | set by password change/reset (Phase 3b)                                     |
+| `lastLoginAt`            | Date \| null                           | set when a sign-in completes (after the second factor if MFA is on)         |
+| `mfa.enabledAt`          | Date \| null                           | two-factor on since; the only MFA field loaded by default                   |
+| `mfa.secret`             | string \| null                         | **encrypted** TOTP seed (`v1.` AES-256-GCM), `select: false`                |
+| `mfa.pendingSecret`      | string \| null                         | encrypted seed during enrolment, `select: false`                            |
+| `mfa.pendingCreatedAt`   | Date \| null                           | enrolment must be confirmed within 10 minutes, `select: false`              |
+| `mfa.lastUsedStep`       | number                                 | last accepted 30-second step (replay protection), `select: false`           |
+| `mfa.recoveryCodeHashes` | string[]                               | HMAC-SHA256 of unused recovery codes, `select: false`                       |
+| `createdAt`, `updatedAt` | Date                                   | Mongoose timestamps                                                         |
 
 Schema mode `strict: 'throw'`: writing an unknown field is an error, not silently dropped.
 
@@ -50,17 +50,17 @@ Managed by `connect-mongo` (`stringify: false`, so fields are queryable).
 
 Indexes: `{ expires: 1 }` TTL (`expireAfterSeconds: 0`, created by connect-mongo), `{ 'session.userId': 1 }` (list and revoke by user).
 
-## emailVerificationTokens and passwordResetTokens
+## emailVerificationTokens, passwordResetTokens and invitationTokens
 
-Same shape for both (one Mongoose model each, `src/modules/auth/tokens.ts`).
+Same shape for all three (one Mongoose model each, `src/modules/auth/tokens.ts`).
 
-| Field       | Type     | Notes                                                                    |
-| ----------- | -------- | ------------------------------------------------------------------------ |
-| `_id`       | ObjectId |                                                                          |
-| `userId`    | ObjectId | owner; indexed                                                           |
-| `tokenHash` | string   | **SHA-256 of the token**, unique; the token itself is only in the email  |
-| `expiresAt` | Date     | verification 24 h, reset 30 min; **TTL index** (`expireAfterSeconds: 0`) |
-| `createdAt` | Date     |                                                                          |
+| Field       | Type     | Notes                                                                                     |
+| ----------- | -------- | ----------------------------------------------------------------------------------------- |
+| `_id`       | ObjectId |                                                                                           |
+| `userId`    | ObjectId | owner; indexed                                                                            |
+| `tokenHash` | string   | **SHA-256 of the token**, unique; the token itself is only in the email                   |
+| `expiresAt` | Date     | verification 24 h, reset 30 min, invitation 72 h; **TTL index** (`expireAfterSeconds: 0`) |
+| `createdAt` | Date     |                                                                                           |
 
 Lifecycle: issuing a token deletes the user's older tokens of that kind; using one deletes it atomically (`findOneAndDelete`); a successful reset deletes all of the user's reset tokens. Expired documents are removed by MongoDB within about a minute, and the query also rejects them, so the TTL delay is never a window.
 
@@ -87,6 +87,8 @@ Metadata only; the files live in private object storage under generated keys.
 | `description`                        | string                 | up to 5,000 characters                                                            |
 | `ownerId`                            | ObjectId               | the administrator who created it (`users`)                                        |
 | `categoryId`                         | ObjectId \| null       | `categories`                                                                      |
+| `courseId`                           | ObjectId \| null       | the course this video is a lesson of (ADR-049); null: administrators only         |
+| `position`                           | number                 | order within the course, from 1                                                   |
 | `visibility`                         | enum                   | `PUBLIC` (listed) or `UNLISTED` (watchable by link only)                          |
 | `publicationStatus`                  | enum                   | `DRAFT`, `PUBLISHED`, `ARCHIVED`                                                  |
 | `processingStatus`                   | enum                   | `INITIATED`, `UPLOADING`, `VERIFYING`, `PROCESSING`, `READY`, `FAILED`, `ABORTED` |
@@ -107,9 +109,42 @@ Status changes follow the state machines in `packages/shared/src/video-status.ts
 | ---------------------------------------------------------------- | ----------------------------------------- |
 | `{ publicationStatus, visibility, categoryId, publishedAt: -1 }` | the catalogue (newest first, by category) |
 | `{ categoryId, deletedAt }`                                      | "is this category in use"                 |
+| `{ courseId, deletedAt, position }`                              | a course's lessons in order               |
 | `{ processingStatus, updatedAt }`                                | finding stuck uploads and jobs (4b, 6)    |
 | `{ createdAt: -1 }`                                              | the management list                       |
 | text index on `title` (weight 3) and `description`               | `q` search                                |
+
+## courses
+
+Phase 7a (ADR-049). A subject at a level, taught by teachers, with enrolled students and ordered lessons.
+
+| Field                    | Type                           | Notes                                               |
+| ------------------------ | ------------------------------ | --------------------------------------------------- |
+| `_id`                    | ObjectId                       |                                                     |
+| `title`                  | string                         | required, 3 to 120                                  |
+| `description`            | string                         | max 2000                                            |
+| `subjectId`              | ObjectId \| null               | a category                                          |
+| `level`                  | `HIGHER` \| `ORDINARY` \| null |                                                     |
+| `teacherIds`             | ObjectId[]                     | up to 10; `TEACHER` or `ADMIN` accounts             |
+| `status`                 | `ACTIVE` \| `ARCHIVED`         | archived courses are visible to administrators only |
+| `createdBy`              | ObjectId                       | the administrator                                   |
+| `createdAt`, `updatedAt` | Date                           |                                                     |
+
+Indexes: `{ teacherIds: 1, status: 1 }` (multikey, "courses I teach"), `{ status: 1, createdAt: -1 }`.
+
+## enrolments
+
+One document per student per course (kept out of the course document so it stays small with hundreds of students).
+
+| Field        | Type     | Notes               |
+| ------------ | -------- | ------------------- |
+| `_id`        | ObjectId |                     |
+| `courseId`   | ObjectId |                     |
+| `userId`     | ObjectId | a `STUDENT` account |
+| `enrolledBy` | ObjectId | the administrator   |
+| `createdAt`  | Date     |                     |
+
+Indexes: `{ courseId: 1, userId: 1 }` unique (enrolling twice is a no-op), `{ userId: 1 }` ("my courses").
 
 ## uploads
 
@@ -181,6 +216,11 @@ Indexes: `{ createdAt: -1 }`, `{ targetId, createdAt: -1 }`, `{ actorId, created
 users 1 ──── * sessions                  (session.userId → users._id as string)
 users 1 ──── * emailVerificationTokens   (userId)
 users 1 ──── * passwordResetTokens       (userId)
+users 1 ──── * invitationTokens          (userId)
+courses * ──── * users (teachers)         (courses.teacherIds)
+courses 1 ──── * enrolments * ──── 1 users (students)
+courses 1 ──── * videos (lessons)         (videos.courseId, ordered by videos.position)
+categories 1 ──── * courses (subject)     (courses.subjectId)
 videos 1 ─── 0..1 uploads                (videoId, unique)
 users  1 ──── * watchProgress            (userId; one per video)
 users  1 ──── * favourites               (userId; one per video)

@@ -14,6 +14,7 @@ import { createS3Client, S3ObjectStorage } from './infrastructure/storage.ts';
 import { createAuthModule } from './modules/auth/index.ts';
 import { catalogRoutes } from './modules/catalog.ts';
 import { ensureIndexes } from './database/indexes.ts';
+import { migrateData } from './database/migrations.ts';
 import { HealthService } from './modules/health/health.service.ts';
 import { createPlaybackService } from './modules/playback/playback.service.ts';
 import { createEcsLauncher } from './modules/processing/ecs-launcher.ts';
@@ -132,7 +133,10 @@ function main(): void {
     for (let attempt = 1; !shuttingDown; attempt++) {
       try {
         await mongo.connect();
-        if (config.NODE_ENV !== 'production') await ensureIndexes();
+        if (config.NODE_ENV !== 'production') {
+          await ensureIndexes();
+          await migrateData(logger);
+        }
         return;
       } catch (err) {
         const delay = Math.min(30_000, 1000 * 2 ** Math.min(attempt - 1, 5));

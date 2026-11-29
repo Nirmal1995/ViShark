@@ -38,7 +38,7 @@ describe('registration', () => {
     const user = await UserModel.findOne({ email: 'new.user@example.com' })
       .select('+passwordHash')
       .lean();
-    expect(user).toMatchObject({ role: 'USER', status: 'ACTIVE', emailVerifiedAt: null });
+    expect(user).toMatchObject({ role: 'STUDENT', status: 'ACTIVE', emailVerifiedAt: null });
     expect(user?.passwordHash).toMatch(/^\$argon2id\$/);
     expect(JSON.stringify(user)).not.toContain(PASSWORD);
   });
@@ -84,7 +84,7 @@ describe('login', () => {
     expect(res.status).toBe(200);
     expect(res.body.data.user).toMatchObject({
       email: 'user@example.com',
-      role: 'USER',
+      role: 'STUDENT',
       emailVerified: true,
     });
     expect(res.body.data.user).not.toHaveProperty('passwordHash');

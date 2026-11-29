@@ -125,3 +125,29 @@ export function recoveryCodesRegeneratedEmail(to: string, name: string): MailMes
     'If this was not you, change your password and contact support immediately.',
   ]);
 }
+
+const ROLE_NAMES = {
+  STUDENT: 'a student',
+  TEACHER: 'a teacher',
+  ADMIN: 'an administrator',
+} as const;
+
+export function invitationEmail(
+  to: string,
+  name: string,
+  role: keyof typeof ROLE_NAMES,
+  webOrigin: string,
+  token: string,
+  ttlHours: number,
+): MailMessage {
+  return render(
+    to,
+    'You have been invited to StreamHub',
+    name,
+    [
+      `You have been invited to StreamHub as ${ROLE_NAMES[role]}. Choose a password to activate your account.`,
+      `The link works once and expires in ${ttlHours} hours. If it expires, ask your administrator to send a new one.`,
+    ],
+    { url: `${webOrigin}/accept-invitation#token=${token}`, label: 'Choose my password' },
+  );
+}

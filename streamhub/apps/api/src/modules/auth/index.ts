@@ -7,9 +7,11 @@ import type { Mailer } from '../../infrastructure/mailer.ts';
 import { loadUser } from '../../middleware/authenticate.ts';
 import { csrfProtection } from '../../middleware/csrf.ts';
 import { requireDatabase } from '../../middleware/require-database.ts';
+import { adminUsersRouter } from '../users/admin-users.routes.ts';
 import { usersRouter } from '../users/users.routes.ts';
 import { authRouter } from './auth.routes.ts';
 import { createAuthService } from './auth.service.ts';
+import { createInvitationService } from './invitations.service.ts';
 import { createLoginThrottle } from './login-throttle.ts';
 import { mfaRouter } from './mfa.routes.ts';
 import { createMfaService } from './mfa.service.ts';
@@ -24,6 +26,7 @@ import {
 } from './session.ts';
 import {
   EmailVerificationTokenModel,
+  InvitationTokenModel,
   PasswordResetTokenModel,
   createTokenStore,
 } from './tokens.ts';
@@ -40,6 +43,8 @@ export type AuthModuleConfig = Pick<
   | 'ARGON2_TIME_COST'
   | 'ARGON2_PARALLELISM'
   | 'AUTH_REQUIRE_EMAIL_VERIFICATION'
+  | 'AUTH_PUBLIC_REGISTRATION'
+  | 'INVITATION_TTL_HOURS'
   | 'AUTH_IP_LIMIT'
   | 'AUTH_IP_WINDOW_SECONDS'
   | 'AUTH_ACCOUNT_FAILURE_LIMIT'
@@ -101,6 +106,13 @@ export function createAuthModule(deps: {
       resetTtlMinutes: config.PASSWORD_RESET_TTL_MINUTES,
     },
   });
+  const invitations = createInvitationService({
+    hasher,
+    tokens: createTokenStore(InvitationTokenModel, config.INVITATION_TTL_HOURS * 3_600_000),
+    mailer: deps.mailer,
+    logger: deps.logger,
+    settings: { webOrigin: config.WEB_ORIGIN, ttlHours: config.INVITATION_TTL_HOURS },
+  });
   const mfa = createMfaService({
     box: createSecretBox(config.MFA_ENCRYPTION_KEY),
     hasher,
@@ -136,14 +148,17 @@ export function createAuthModule(deps: {
         path: '/auth',
         router: authRouter({
           auth,
+          invitations,
           redis: deps.redis,
           cookieSecure: config.COOKIE_SECURE,
+          publicRegistration: config.AUTH_PUBLIC_REGISTRATION,
           limits,
         }),
       },
       // Two-factor endpoints (/auth/mfa/...). The /auth router has no /mfa paths, so requests fall through to this one.
       { path: '/auth/mfa', router: mfaRouter({ auth, mfa, redis: deps.redis, limits }) },
       { path: '/users', router: usersRouter({ auth, clearSessionCookie }) },
+      { path: '/admin/users', router: adminUsersRouter({ invitations }) },
     ],
   };
 }

@@ -16,6 +16,7 @@ export function toCatalogueVideoDto(video: VideoLike, category: CategoryRef) {
     title: video.title,
     description: video.description,
     category,
+    courseId: video.courseId?.toString() ?? null,
     durationSeconds: video.durationSeconds ?? null,
     width: video.width ?? null,
     height: video.height ?? null,

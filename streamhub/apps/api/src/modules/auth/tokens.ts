@@ -2,8 +2,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import mongoose, { Schema, type Model, type Types } from 'mongoose';
 
 /**
- * Single-use, time-limited tokens sent by email (email verification and
- * password reset).
+ * Single-use, time-limited tokens sent by email (email verification,
+ * password reset and invitations).
  *
  * - The raw token (256 random bits) exists only in the email. The database
  *   stores its SHA-256, so someone reading the database cannot use pending tokens.
@@ -41,6 +41,8 @@ export const EmailVerificationTokenModel = tokenModel(
   'emailVerificationTokens',
 );
 export const PasswordResetTokenModel = tokenModel('PasswordResetToken', 'passwordResetTokens');
+/** Invitation links from administrators (ADR-049). */
+export const InvitationTokenModel = tokenModel('InvitationToken', 'invitationTokens');
 
 /**
  * "Not yet expired" filter. With sanitizeFilter on, operators in filters are

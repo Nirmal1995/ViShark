@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { Router } from 'express';
 import type { Redis } from 'ioredis';
-import mongoose from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 // Production Mongoose safety settings: tests must run with exactly these.
 import '../../src/database/mongoose-settings.ts';
 import request from 'supertest';
@@ -27,7 +27,10 @@ import { createPasswordHasher } from '../../src/modules/auth/password.ts';
 import type { SessionPolicy } from '../../src/modules/auth/session.ts';
 import { ensureIndexes } from '../../src/database/indexes.ts';
 import { HealthService } from '../../src/modules/health/health.service.ts';
+import { CourseModel } from '../../src/modules/courses/course.model.ts';
+import { EnrolmentModel } from '../../src/modules/courses/enrolment.model.ts';
 import { UserModel } from '../../src/modules/users/user.model.ts';
+import { VideoModel } from '../../src/modules/videos/video.model.ts';
 import { silentLogger } from '../helpers.ts';
 
 /**
@@ -71,6 +74,9 @@ export function testConfig(overrides: Record<string, string> = {}): AppConfig {
     CSRF_EXTRA_TRUSTED_ORIGINS: '',
     AUTH_IP_LIMIT: '1000',
     AUTH_ACCOUNT_FAILURE_LIMIT: '1000',
+    // The older auth tests sign up through /auth/register; invitation tests
+    // switch it off (the production default).
+    AUTH_PUBLIC_REGISTRATION: 'true',
     LOG_LEVEL: 'silent',
     ...overrides,
   });
@@ -169,7 +175,8 @@ export function buildAuthApp(options: {
 export async function createUser(
   overrides: Partial<{
     email: string;
-    role: 'USER' | 'ADMIN';
+    role: 'STUDENT' | 'TEACHER' | 'ADMIN';
+    displayName: string;
     verified: boolean;
     status: 'ACTIVE' | 'DEACTIVATED';
   }> = {},
@@ -179,8 +186,8 @@ export async function createUser(
   return UserModel.create({
     email: overrides.email ?? 'user@example.com',
     passwordHash: await hasher.hash(PASSWORD),
-    displayName: 'Test User',
-    role: overrides.role ?? 'USER',
+    displayName: overrides.displayName ?? 'Test User',
+    role: overrides.role ?? 'STUDENT',
     status: overrides.status ?? 'ACTIVE',
     emailVerifiedAt: overrides.verified === false ? null : new Date(),
   });
@@ -208,4 +215,38 @@ export function sessionIdFromCookies(cookies: string[]): string {
   const value = decodeURIComponent(raw.split(';')[0]!.split('=')[1]!);
   // Signed cookie format: "s:<sessionId>.<signature>"
   return value.slice(2, value.lastIndexOf('.'));
+}
+
+/**
+ * A course straight in the database (ADR-049): students only see the lessons
+ * of courses they are enrolled in, so viewer tests need one. The course API
+ * itself is tested in courses.test.ts.
+ */
+export async function createCourse(
+  options: { students?: string[]; teachers?: string[]; title?: string } = {},
+): Promise<Types.ObjectId> {
+  const idOf = async (email: string) => {
+    const user = await UserModel.findOne({ email }).select('_id').lean();
+    if (!user) throw new Error(`no user ${email}`);
+    return user._id;
+  };
+  const createdBy = new Types.ObjectId();
+  const course = await CourseModel.create({
+    title: options.title ?? 'Test course',
+    createdBy,
+    teacherIds: await Promise.all((options.teachers ?? []).map(idOf)),
+  });
+  for (const email of options.students ?? []) {
+    await EnrolmentModel.create({
+      courseId: course._id,
+      userId: await idOf(email),
+      enrolledBy: createdBy,
+    });
+  }
+  return course._id;
+}
+
+/** Makes an existing video a lesson of a course. */
+export async function placeInCourse(videoId: string, courseId: Types.ObjectId, position = 1) {
+  await VideoModel.updateOne({ _id: videoId }, { $set: { courseId, position } });
 }

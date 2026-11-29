@@ -10,6 +10,7 @@ describe('isRole', () => {
 
   it.each([
     ['lowercase variant', 'admin'],
+    ['the retired role USER', 'USER'],
     ['unknown role', 'SUPERADMIN'],
     ['empty string', ''],
     ['number', 1],

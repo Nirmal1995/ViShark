@@ -57,7 +57,9 @@ describe('createAdmin (in-process)', () => {
     await createUser({ email: 'someone@example.com' });
     const target = { ...options, email: 'someone@example.com' };
     await expect(createAdmin(target, deps())).rejects.toThrow(/--promote/);
-    expect((await UserModel.findOne({ email: 'someone@example.com' }).lean())?.role).toBe('USER');
+    expect((await UserModel.findOne({ email: 'someone@example.com' }).lean())?.role).toBe(
+      'STUDENT',
+    );
 
     const promote = deps();
     await expect(createAdmin({ ...target, promote: true }, promote)).resolves.toBe('promoted');

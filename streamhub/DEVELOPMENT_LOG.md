@@ -553,3 +553,30 @@ The owner chose ECS Fargate Spot for running the worker on AWS (6b). 6a builds a
 ### Owner check on AWS (2026-11-29)
 
 A 10 second 640x360 clip uploaded with `scripts/dev/upload-and-play.sh`: the API started a Fargate Spot task, which pulled the image, connected to Redis over the VPC and transcoded the clip in 2 seconds (one 360p rendition, no upscaling; master playlist, two segments and a poster in the media bucket). The video became READY with its HLS keys, renditions and duration. The task logged `stopping` with reason `idle` two minutes after the job and stopped. The API now also logs `transcode.ready` and `transcode.failed` (before, only the audit log recorded them).
+
+## Phase 7a: courses, enrolment, roles and invitations (2026-11-29)
+
+Scope decided by the owner: students only see the courses they are enrolled in; accounts come from administrator invitations; grading uses a mark out of a maximum plus feedback (7b); functionality first, visual design later. Plan: project doc "StreamHub first version: plan". Design: ADR-049.
+
+### What was built
+
+- Roles `STUDENT`, `TEACHER`, `ADMIN` with new permissions (`course:read`, `course:manage`, `lesson:manage-own`; teachers may enrol in MFA). Data migration `USER` to `STUDENT` in `db:migrate` (and at startup outside production).
+- Invitations: `POST /admin/users` (invite with a role), `POST /admin/users/{id}/invitation` (resend), `PATCH /admin/users/{id}` (role, status), `GET /admin/users` (filters, prefix search with escaped input); `POST /auth/accept-invitation`. Public sign-up off by default (`AUTH_PUBLIC_REGISTRATION`); invitation links last `INVITATION_TTL_HOURS` (72).
+- Courses: `courses` and `enrolments` collections; `GET/POST /courses`, `GET/PATCH /courses/{id}`, `PUT /courses/{id}/teachers`, `GET/POST /courses/{id}/enrolments`, `DELETE /courses/{id}/enrolments/{userId}`, `POST /courses/{id}/lessons`, `PUT /courses/{id}/lessons/order`.
+- Videos gain `courseId` and `position`; the catalogue takes `courseId`; teachers manage, upload, preview and publish the lessons of their own courses (`requireVideoManager`).
+- One access module for every read path (catalogue, video, course page, playback, HLS, progress, history, favourites).
+- OpenAPI entries for every new endpoint; collections reference updated.
+
+### Validation done in the assistant sandbox
+
+- `pnpm check`: typecheck, lint, format, unit tests (shared 32, contracts 30, worker 13, API 136), including the new permission rules and the documented paths.
+- Integration (real MongoDB, Redis, S3 emulator): 168 tests, 165 passing. New: `invitations.test.ts` (10: closed sign-up, invite and accept, weak password keeps the link, single use, resend replaces the link, duplicates, admin-only, filters and escaped search, role change on the next request, deactivation ends sessions, self-change refused, withdrawn invitations, the role migration) and `courses.test.ts` (11: administration and audit, role checks, who sees which course, archived courses, unenrolment, the teacher's lesson flow from upload to student playback, teachers limited to their own courses, reordering, history and favourites after leaving a course, role removal). The catalogue, playback and processing tests now enrol their viewers. End to end: `scripts/dev/course-demo.sh` ran against the built API and the real worker (FFmpeg) with local MongoDB, Redis, an S3 emulator and a Mailpit stand-in: three invitations sent and accepted from the emailed links, course set up, the teacher's lesson uploaded, transcoded to HLS and published, the enrolled student played it (`kind: hls`) and the other student got 404; no errors and no passwords in the logs. The 3 failures are the known sandbox gaps (no Mailpit, local MongoDB without a password, the S3 emulator does not check signatures); they pass in CI.
+
+### Acceptance criteria
+
+| Criterion                                                                 | Result (owner) |
+| ------------------------------------------------------------------------- | -------------- |
+| CI green and the deploy runs the role migration                           | pending        |
+| An administrator invites a teacher and a student; both accept and sign in | pending        |
+| A course with the teacher and the student; the teacher uploads a lesson   | pending        |
+| The student sees and plays only that course's published lessons           | pending        |
