@@ -131,10 +131,10 @@ data "aws_security_group" "existing" {
 data "aws_instance" "existing_dev" {
   filter {
     name   = "tag:Application"
-    values = ["streamhub"]
+    values = ["streamhub-dev"]
   }
   filter {
-    name   = "tag:Environment"
+    name   = "tag:Enviroment"
     values = ["dev"]
   }
   filter {

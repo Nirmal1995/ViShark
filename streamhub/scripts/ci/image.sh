@@ -61,7 +61,10 @@ ok "liveness: 200"
 ready="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/health/ready")"
 [ "$ready" = "503" ] || { docker logs "$name"; die "readiness should be 503 without dependencies, got $ready"; }
 ok "readiness: 503 without dependencies, as expected"
-docker logs "$name" 2>&1 | grep -q '"level":"info".*api listening' || die "no structured JSON log line"
+# Read the logs first: piping into grep -q under pipefail fails at random
+# (grep stops early, docker logs gets SIGPIPE) although the line is there.
+logs="$(docker logs "$name" 2>&1)"
+grep -q '"level":"info".*api listening' <<<"$logs" || { printf '%s\n' "$logs" | tail -20; die "no structured JSON log line"; }
 ok "structured JSON logs"
 ok "image $image built, scanned and smoke tested"
 
