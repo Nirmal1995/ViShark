@@ -3,13 +3,16 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { AuditLogModel } from '../../src/modules/audit/audit.model.ts';
 import { changeProcessing } from '../../src/modules/videos/videos.service.ts';
 import { VideoModel } from '../../src/modules/videos/video.model.ts';
+import type { Types } from 'mongoose';
 import {
   ORIGIN,
   buildAuthApp,
   connectTestInfra,
+  createCourse,
   createUser,
   disconnectTestInfra,
   login,
+  placeInCourse,
   resetTestData,
 } from './setup.ts';
 
@@ -18,6 +21,8 @@ let app: ReturnType<typeof buildAuthApp>;
 type Session = Awaited<ReturnType<typeof login>>;
 let admin: Session;
 let viewer: Session;
+/** The viewer is enrolled in this course; every test video is one of its lessons. */
+let courseId: Types.ObjectId;
 
 beforeAll(async () => {
   redis = await connectTestInfra();
@@ -29,6 +34,7 @@ beforeEach(async () => {
   await createUser({ email: 'viewer@example.com' });
   admin = await login(app, 'admin@example.com');
   viewer = await login(app, 'viewer@example.com');
+  courseId = await createCourse({ students: ['viewer@example.com'] });
 });
 afterAll(disconnectTestInfra);
 
@@ -59,7 +65,9 @@ async function newCategory(name = 'Documentaries') {
 async function newVideo(body: object = {}) {
   const res = await api(admin).post('/videos', { title: 'Sunrise over Howth', ...body });
   expect(res.status).toBe(201);
-  return res.body.data.id as string;
+  const id = res.body.data.id as string;
+  await placeInCourse(id, courseId);
+  return id;
 }
 
 /** Walks the processing state machine to READY, as uploads and the worker will. */
@@ -249,6 +257,7 @@ describe('catalogue', () => {
     expect(Object.keys(res.body.data[0]).sort()).toEqual(
       [
         'category',
+        'courseId',
         'description',
         'durationSeconds',
         'height',

@@ -57,7 +57,7 @@ describe('role-based access control (server-side)', () => {
     const admin = await createUser({ email: 'admin@example.com', role: 'ADMIN' });
     const { agent } = await login(app, 'admin@example.com');
     expect((await agent.get('/api/v1/test-admin')).status).toBe(200);
-    await UserModel.updateOne({ _id: admin._id }, { $set: { role: 'USER' } });
+    await UserModel.updateOne({ _id: admin._id }, { $set: { role: 'STUDENT' } });
     expect((await agent.get('/api/v1/test-admin')).status).toBe(403);
   });
 
@@ -108,7 +108,7 @@ describe('profile (/users/me)', () => {
       expect(res.status).toBe(400);
     }
     const user = await UserModel.findOne({ email: 'user@example.com' }).lean();
-    expect(user?.role).toBe('USER');
+    expect(user?.role).toBe('STUDENT');
   });
 
   it('cannot modify another user: there is no user ID to tamper with', async () => {

@@ -94,7 +94,7 @@ export function playbackRouter(playback: PlaybackService, redis: Redis): Router 
     validate({ params: idParamsSchema }),
     async (req, res) => {
       const { params } = res.locals.validated as IdParams;
-      await playback.addFavourite(req.user!._id, params.id);
+      await playback.addFavourite(req.user!, params.id);
       res.status(204).end();
     },
   );
@@ -125,7 +125,7 @@ export function libraryRouter(playback: PlaybackService): Router {
     validate({ query: paginationQuerySchema }),
     async (req, res) => {
       const { query } = res.locals.validated as { query: PaginationQuery };
-      const { items, meta } = await playback.listHistory(req.user!._id, query);
+      const { items, meta } = await playback.listHistory(req.user!, query);
       res.json(ok(items, meta));
     },
   );
@@ -149,7 +149,7 @@ export function libraryRouter(playback: PlaybackService): Router {
     validate({ query: paginationQuerySchema }),
     async (req, res) => {
       const { query } = res.locals.validated as { query: PaginationQuery };
-      const { items, meta } = await playback.listFavourites(req.user!._id, query);
+      const { items, meta } = await playback.listFavourites(req.user!, query);
       res.json(ok(items, meta));
     },
   );

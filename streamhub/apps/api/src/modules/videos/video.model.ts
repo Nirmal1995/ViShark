@@ -16,6 +16,10 @@ const videoSchema = new Schema(
     description: { type: String, default: '', maxlength: 5000 },
     ownerId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     categoryId: { type: Schema.Types.ObjectId, ref: 'Category', default: null },
+    /** The course this video is a lesson of (ADR-049); null: administrators only. */
+    courseId: { type: Schema.Types.ObjectId, ref: 'Course', default: null },
+    /** Order within the course, starting at 1. */
+    position: { type: Number, default: 0, min: 0 },
     visibility: { type: String, enum: VISIBILITIES, required: true, default: 'PUBLIC' },
     publicationStatus: {
       type: String,
@@ -67,6 +71,8 @@ videoSchema.index({ publicationStatus: 1, visibility: 1, categoryId: 1, publishe
 videoSchema.index({ categoryId: 1, deletedAt: 1 });
 videoSchema.index({ processingStatus: 1, updatedAt: 1 });
 videoSchema.index({ createdAt: -1 });
+// A course's lessons in order, and "lessons of my courses" in the catalogue.
+videoSchema.index({ courseId: 1, deletedAt: 1, position: 1 });
 // Search. One text index per collection; the title matters more than the description.
 videoSchema.index(
   { title: 'text', description: 'text' },

@@ -1,7 +1,13 @@
 import { ensureSessionIndexes } from '../modules/auth/sessions.service.ts';
-import { EmailVerificationTokenModel, PasswordResetTokenModel } from '../modules/auth/tokens.ts';
+import {
+  EmailVerificationTokenModel,
+  InvitationTokenModel,
+  PasswordResetTokenModel,
+} from '../modules/auth/tokens.ts';
 import { AuditLogModel } from '../modules/audit/audit.model.ts';
 import { CategoryModel } from '../modules/categories/category.model.ts';
+import { CourseModel } from '../modules/courses/course.model.ts';
+import { EnrolmentModel } from '../modules/courses/enrolment.model.ts';
 import { UserModel } from '../modules/users/user.model.ts';
 import { VideoModel } from '../modules/videos/video.model.ts';
 
@@ -15,9 +21,12 @@ export async function ensureIndexes(): Promise<void> {
     UserModel.createIndexes(),
     EmailVerificationTokenModel.createIndexes(),
     PasswordResetTokenModel.createIndexes(),
+    InvitationTokenModel.createIndexes(),
     ensureSessionIndexes(),
     CategoryModel.createIndexes(),
     VideoModel.createIndexes(),
+    CourseModel.createIndexes(),
+    EnrolmentModel.createIndexes(),
     AuditLogModel.createIndexes(),
   ]);
 }

@@ -1,4 +1,5 @@
 import {
+  acceptInvitationBodySchema,
   changePasswordBodySchema,
   emailOnlyBodySchema,
   loginBodySchema,
@@ -6,6 +7,7 @@ import {
   resetPasswordBodySchema,
   sessionHandleParamsSchema,
   verifyEmailBodySchema,
+  type AcceptInvitationBody,
   type ChangePasswordBody,
   type EmailOnlyBody,
   type LoginBody,
@@ -15,13 +17,14 @@ import {
 } from '@streamhub/contracts';
 import { Router, type Response } from 'express';
 import type { Redis } from 'ioredis';
-import { notFound } from '../../common/errors.ts';
+import { AppError, notFound } from '../../common/errors.ts';
 import { ok } from '../../common/http.ts';
 import { requireAuth, requirePermission } from '../../middleware/authenticate.ts';
 import { rateLimit } from '../../middleware/rate-limit.ts';
 import { validate } from '../../middleware/validate.ts';
 import { toUserDto } from '../users/user.dto.ts';
 import type { AuthService } from './auth.service.ts';
+import type { InvitationService } from './invitations.service.ts';
 import { cookieName } from './session.ts';
 import { destroy, startMfaChallenge, startSession } from './session-actions.ts';
 import { listSessions, revokeOtherSessions, revokeSession } from './sessions.service.ts';
@@ -30,8 +33,11 @@ const ACCEPTED_MESSAGE = 'If an account exists for this email, we have sent inst
 
 export function authRouter(deps: {
   auth: AuthService;
+  invitations: InvitationService;
   redis: Redis;
   cookieSecure: boolean;
+  /** Off: accounts come from administrator invitations only (ADR-049). */
+  publicRegistration: boolean;
   limits: { ipLimit: number; ipWindowSeconds: number };
 }): Router {
   const router = Router();
@@ -67,6 +73,13 @@ export function authRouter(deps: {
     ipLimiter('register'),
     validate({ body: registerBodySchema }),
     async (_req, res) => {
+      if (!deps.publicRegistration) {
+        throw new AppError(
+          403,
+          'REGISTRATION_CLOSED',
+          'Accounts are created by invitation. Ask your administrator for one.',
+        );
+      }
       const { body } = res.locals.validated as { body: RegisterBody };
       await deps.auth.register(body);
       res.status(202).json(
@@ -75,6 +88,17 @@ export function authRouter(deps: {
             'If this email can be registered, you will receive a verification email shortly.',
         }),
       );
+    },
+  );
+
+  router.post(
+    '/accept-invitation',
+    ipLimiter('invitation'),
+    validate({ body: acceptInvitationBodySchema }),
+    async (_req, res) => {
+      const { body } = res.locals.validated as { body: AcceptInvitationBody };
+      await deps.invitations.accept(body);
+      res.json(ok({ message: 'Your account is ready. Please sign in.' }));
     },
   );
 

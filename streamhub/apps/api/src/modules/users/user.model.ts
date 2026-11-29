@@ -1,7 +1,8 @@
 import { ROLES, type Role } from '@streamhub/shared';
 import mongoose, { Schema, type InferSchemaType, type Model, type Types } from 'mongoose';
 
-export const USER_STATUSES = ['ACTIVE', 'DEACTIVATED'] as const;
+/** INVITED: created by an administrator; becomes ACTIVE when the person sets a password (ADR-049). */
+export const USER_STATUSES = ['INVITED', 'ACTIVE', 'DEACTIVATED'] as const;
 export type UserStatus = (typeof USER_STATUSES)[number];
 
 /**
@@ -19,9 +20,10 @@ const userSchema = new Schema(
       trim: true,
       maxlength: 254,
     },
-    passwordHash: { type: String, required: true, select: false },
+    /** Null only while an invitation is pending: such an account cannot sign in. */
+    passwordHash: { type: String, default: null, select: false },
     displayName: { type: String, required: true, trim: true, maxlength: 60 },
-    role: { type: String, enum: ROLES, required: true, default: 'USER' },
+    role: { type: String, enum: ROLES, required: true, default: 'STUDENT' },
     status: { type: String, enum: USER_STATUSES, required: true, default: 'ACTIVE' },
     emailVerifiedAt: { type: Date, default: null },
     passwordChangedAt: { type: Date, default: null },

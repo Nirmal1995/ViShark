@@ -1,3 +1,4 @@
+import { ROLES } from '@streamhub/shared';
 import { z } from 'zod';
 
 /**
@@ -132,7 +133,7 @@ export const mfaRecoveryCodesBodySchema = z.strictObject({
   code: totpCodeSchema,
 });
 
-export const roleSchema = z.enum(['USER', 'ADMIN']);
+export const roleSchema = z.enum(ROLES);
 
 export const userDtoSchema = z.object({
   id: z.string(),

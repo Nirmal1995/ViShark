@@ -107,7 +107,9 @@ export function createMfaService(deps: {
     const user = await UserModel.findById(userId)
       .select('+passwordHash +mfa.secret +mfa.pendingSecret +mfa.pendingCreatedAt')
       .exec();
-    if (!user || !(await hasher.verify(user.passwordHash, password))) throw wrongPassword();
+    if (!user?.passwordHash || !(await hasher.verify(user.passwordHash, password))) {
+      throw wrongPassword();
+    }
     return user;
   }
 

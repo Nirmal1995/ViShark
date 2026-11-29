@@ -6,9 +6,11 @@ import {
   ORIGIN,
   buildAuthApp,
   connectTestInfra,
+  createCourse,
   createUser,
   disconnectTestInfra,
   login,
+  placeInCourse,
   resetTestData,
   testConfig,
   testStorage,
@@ -29,6 +31,8 @@ type Session = Awaited<ReturnType<typeof login>>;
 let admin: Session;
 let viewer: Session;
 let other: Session;
+/** Both viewers are enrolled; every test video is one of its lessons (ADR-049). */
+let courseId: Awaited<ReturnType<typeof createCourse>>;
 
 beforeAll(async () => {
   redis = await connectTestInfra(config);
@@ -42,6 +46,7 @@ beforeEach(async () => {
   admin = await login(app, 'admin@example.com');
   viewer = await login(app, 'viewer@example.com');
   other = await login(app, 'other@example.com');
+  courseId = await createCourse({ students: ['viewer@example.com', 'other@example.com'] });
 });
 afterAll(disconnectTestInfra);
 
@@ -66,6 +71,7 @@ function mp4File(size = FILE_SIZE): Buffer {
 async function uploadedVideo(title = 'Cliffs of Moher at dawn') {
   const created = await api(admin).send('post', '/videos', { title });
   const id = created.body.data.id as string;
+  await placeInCourse(id, courseId);
   const file = mp4File();
   const started = await api(admin).send('post', `/admin/videos/${id}/upload`, {
     sizeBytes: file.length,

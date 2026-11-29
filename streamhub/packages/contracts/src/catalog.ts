@@ -62,9 +62,10 @@ export const updateVideoBodySchema = z
 
 const searchSchema = z.string().trim().min(2).max(100);
 
-/** Catalogue: what any signed-in user may browse. */
+/** Catalogue: the lessons of the courses the signed-in user may watch (ADR-049). */
 export const catalogueQuerySchema = paginationQuerySchema.extend({
   categoryId: objectIdSchema.optional(),
+  courseId: objectIdSchema.optional(),
   q: searchSchema.optional(),
 });
 
@@ -119,6 +120,8 @@ export const catalogueVideoDtoSchema = z.object({
   title: z.string(),
   description: z.string(),
   category: categoryRefSchema,
+  /** The course the video is a lesson of; null for videos outside courses. */
+  courseId: z.string().nullable(),
   durationSeconds: z.number().nullable(),
   width: z.number().nullable(),
   height: z.number().nullable(),

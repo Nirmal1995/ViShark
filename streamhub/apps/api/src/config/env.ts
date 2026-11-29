@@ -84,6 +84,9 @@ const envSchema = z
     ARGON2_PARALLELISM: z.coerce.number().int().min(1).max(8).default(1),
 
     AUTH_REQUIRE_EMAIL_VERIFICATION: booleanFromString.default(true),
+    // Public self-registration. Off: accounts come from administrator
+    // invitations only (ADR-049); POST /auth/register then answers 403.
+    AUTH_PUBLIC_REGISTRATION: booleanFromString.default(false),
     // Requests per client IP to login/register per window.
     AUTH_IP_LIMIT: z.coerce.number().int().min(1).default(20),
     AUTH_IP_WINDOW_SECONDS: z.coerce.number().int().min(1).default(900),
@@ -95,6 +98,8 @@ const envSchema = z
     AUTH_EMAIL_LIMIT_PER_HOUR: z.coerce.number().int().min(1).default(3),
     EMAIL_VERIFICATION_TTL_HOURS: z.coerce.number().int().min(1).max(168).default(24),
     PASSWORD_RESET_TTL_MINUTES: z.coerce.number().int().min(5).max(240).default(30),
+    // How long an invitation link stays valid (an administrator can resend it).
+    INVITATION_TTL_HOURS: z.coerce.number().int().min(1).max(336).default(72),
 
     // Encrypts TOTP seeds at rest (HKDF-derived AES-256-GCM key). Required:
     // the API must not start without it rather than store seeds in clear.

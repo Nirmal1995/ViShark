@@ -1,6 +1,7 @@
 /**
  * Database migration step: creates every index the application relies on
- * (unique email, TTL expiry of tokens, session lookups).
+ * (unique email, TTL expiry of tokens, session lookups), then runs the data
+ * migrations (database/migrations.ts).
  *
  *   pnpm db:migrate                                   (local)
  *   node apps/api/dist/cli/migrate.js                 (inside the API image)
@@ -13,6 +14,7 @@
 import mongoose from 'mongoose';
 import { loadConfig } from '../config/env.ts';
 import { ensureIndexes } from '../database/indexes.ts';
+import { migrateData } from '../database/migrations.ts';
 import '../database/mongoose-settings.ts';
 import { createLogger } from '../infrastructure/logger.ts';
 
@@ -26,7 +28,11 @@ async function main(): Promise<void> {
   });
   try {
     await ensureIndexes();
-    logger.info({ event: 'db.migrated', durationMs: Date.now() - started }, 'indexes in place');
+    await migrateData(logger);
+    logger.info(
+      { event: 'db.migrated', durationMs: Date.now() - started },
+      'indexes and data migrations in place',
+    );
   } finally {
     await mongoose.disconnect();
   }

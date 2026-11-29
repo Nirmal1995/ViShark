@@ -13,7 +13,14 @@ import {
 import mongoose, { type Types } from 'mongoose';
 import { AppError, badRequest, notFound } from '../../common/errors.ts';
 import { pageMeta, skipFor } from '../../common/pagination.ts';
+import type { AuthenticatedUser } from '../../middleware/authenticate.ts';
 import { CategoryModel } from '../categories/category.model.ts';
+import {
+  inScope,
+  managesCourse,
+  videosInScope,
+  watchableCourses,
+} from '../courses/course-access.ts';
 import { toAdminVideoDto, toCatalogueVideoDto } from './video.dto.ts';
 import { VideoModel, type Video } from './video.model.ts';
 
@@ -77,10 +84,16 @@ async function page(
   return { videos, meta: pageMeta(query, total) };
 }
 
-export async function listCatalogue(query: CatalogueQuery) {
+type Viewer = Pick<AuthenticatedUser, '_id' | 'role'>;
+
+/** The catalogue: listed lessons of the courses the user may watch (ADR-049). */
+export async function listCatalogue(query: CatalogueQuery, user: Viewer) {
+  const scope = await watchableCourses(user);
   const filter = {
     ...LISTED,
+    ...videosInScope(scope),
     ...(query.categoryId ? { categoryId: query.categoryId } : {}),
+    ...(query.courseId ? { courseId: query.courseId } : {}),
     ...searchFilter(query.q),
   };
   const { videos, meta } = await page(filter, query, { publishedAt: -1, _id: -1 });
@@ -99,20 +112,28 @@ export async function listForAdmin(query: AdminVideosQuery) {
 }
 
 /**
- * One video. Viewers get 404 for anything they may not watch, so they cannot
- * tell a draft from an id that does not exist.
+ * One video. Its course's teachers and administrators get every detail;
+ * viewers get 404 for anything they may not watch (a draft, or a lesson of a
+ * course they are not enrolled in), so they cannot tell it from an id that
+ * does not exist.
  */
-export async function getVideo(id: string, asAdmin: boolean) {
-  const video = await VideoModel.findOne({
-    _id: id,
-    ...(asAdmin ? { deletedAt: null } : WATCHABLE),
-  }).lean<LeanVideo>();
+export async function getVideo(id: string, user: Viewer) {
+  const video = await VideoModel.findOne({ _id: id, deletedAt: null }).lean<LeanVideo>();
   if (!video) throw notFound();
   const category = (await withCategories([video]))(video);
-  return asAdmin ? toAdminVideoDto(video, category) : toCatalogueVideoDto(video, category);
+  if (await managesCourse(user, video.courseId)) return toAdminVideoDto(video, category);
+  const watchable =
+    video.publicationStatus === WATCHABLE.publicationStatus &&
+    video.processingStatus === WATCHABLE.processingStatus;
+  if (!watchable || !inScope(await watchableCourses(user), video.courseId)) throw notFound();
+  return toCatalogueVideoDto(video, category);
 }
 
-export async function createVideo(ownerId: Types.ObjectId, body: CreateVideoBody) {
+export async function createVideo(
+  ownerId: Types.ObjectId,
+  body: CreateVideoBody,
+  lesson?: { courseId: Types.ObjectId; position: number },
+) {
   await assertCategory(body.categoryId);
   const video = await VideoModel.create({
     title: body.title,
@@ -120,6 +141,7 @@ export async function createVideo(ownerId: Types.ObjectId, body: CreateVideoBody
     categoryId: body.categoryId,
     visibility: body.visibility,
     ownerId,
+    ...(lesson ? { courseId: lesson.courseId, position: lesson.position } : {}),
   });
   const lean = video.toObject() as LeanVideo;
   return toAdminVideoDto(lean, (await withCategories([lean]))(lean));

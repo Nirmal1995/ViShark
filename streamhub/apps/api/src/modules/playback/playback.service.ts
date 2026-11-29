@@ -4,7 +4,7 @@ import type {
   PaginationQuery,
   PlaybackDto,
 } from '@streamhub/contracts';
-import { can, type ProcessingStatus } from '@streamhub/shared';
+import type { ProcessingStatus } from '@streamhub/shared';
 import type mongoose from 'mongoose';
 import { Types, type PipelineStage } from 'mongoose';
 import { notFound } from '../../common/errors.ts';
@@ -12,6 +12,12 @@ import { pageMeta, skipFor } from '../../common/pagination.ts';
 import type { AppConfig } from '../../config/env.ts';
 import type { ObjectStorage } from '../../infrastructure/storage.ts';
 import type { AuthenticatedUser } from '../../middleware/authenticate.ts';
+import {
+  inScope,
+  managesCourse,
+  videosInScope,
+  watchableCourses,
+} from '../courses/course-access.ts';
 import { toCatalogueVideoDto } from '../videos/video.dto.ts';
 import { VideoModel } from '../videos/video.model.ts';
 import { WATCHABLE, withCategories, type LeanVideo } from '../videos/videos.service.ts';
@@ -31,12 +37,15 @@ type PlaybackConfig = Pick<AppConfig, 'PLAYBACK_URL_TTL_SECONDS'>;
 export type PlaybackService = ReturnType<typeof createPlaybackService>;
 
 /**
- * Who may watch what:
- *  - anyone signed in: published, READY, not deleted (visibility only affects
- *    listing, so unlisted videos play by direct link);
- *  - `video:manage` additionally previews any video whose file was uploaded
- *    and verified, so administrators can check a video before publishing.
- * Everything else is a 404, never a 403: viewers learn nothing about drafts.
+ * Who may watch what (ADR-049):
+ *  - students: published, READY, not deleted lessons of the courses they are
+ *    enrolled in (visibility only affects listing, so unlisted lessons play
+ *    by direct link);
+ *  - a course's teachers and administrators additionally preview any of its
+ *    videos whose file was uploaded and verified, to check them before
+ *    publishing (administrators: every video).
+ * Everything else is a 404, never a 403: viewers learn nothing about drafts
+ * or about courses they are not in.
  */
 export function createPlaybackService(deps: {
   storage: ObjectStorage;
@@ -55,22 +64,29 @@ export function createPlaybackService(deps: {
   async function playable(user: AuthenticatedUser, videoId: string) {
     const video = await VideoModel.findOne({ _id: videoId, deletedAt: null }).lean<LeanVideo>();
     if (!video?.storageKey) throw notFound();
-    const watchable = video.publicationStatus === 'PUBLISHED' && video.processingStatus === 'READY';
-    const preview =
-      !watchable && can(user.role, 'video:manage') && PREVIEWABLE.includes(video.processingStatus);
+    const manager = await managesCourse(user, video.courseId);
+    const published = video.publicationStatus === 'PUBLISHED' && video.processingStatus === 'READY';
+    const watchable =
+      published && (manager || inScope(await watchableCourses(user), video.courseId));
+    const preview = !watchable && manager && PREVIEWABLE.includes(video.processingStatus);
     if (!watchable && !preview) throw notFound();
     return { video, preview };
   }
 
-  /** History and favourites list only what the user could still watch. */
+  /**
+   * History and favourites list only what the user could still watch: a
+   * lesson of a course they have left disappears from the list (the entry
+   * stays, and comes back if they are enrolled again).
+   */
   async function pageOfWatchable<T extends { videoId: Types.ObjectId }>(
     model: mongoose.Model<never>,
-    userId: Types.ObjectId,
+    user: AuthenticatedUser,
     sortField: 'updatedAt' | 'createdAt',
     page: PaginationQuery,
   ) {
+    const scope = await watchableCourses(user);
     const pipeline: PipelineStage[] = [
-      { $match: { userId } },
+      { $match: { userId: user._id } },
       { $sort: { [sortField]: -1, _id: -1 } },
       {
         $lookup: {
@@ -78,7 +94,7 @@ export function createPlaybackService(deps: {
           localField: 'videoId',
           foreignField: '_id',
           as: 'video',
-          pipeline: [{ $match: WATCHABLE }],
+          pipeline: [{ $match: { ...WATCHABLE, ...videosInScope(scope) } }],
         },
       },
       { $unwind: '$video' },
@@ -192,7 +208,7 @@ export function createPlaybackService(deps: {
     },
 
     async listHistory(
-      userId: Types.ObjectId,
+      user: AuthenticatedUser,
       page: PaginationQuery,
     ): Promise<{ items: HistoryEntryDto[]; meta: ReturnType<typeof pageMeta> }> {
       const { items, meta } = await pageOfWatchable<{
@@ -200,7 +216,7 @@ export function createPlaybackService(deps: {
         positionSeconds: number;
         completed: boolean;
         updatedAt: Date;
-      }>(WatchProgressModel as unknown as mongoose.Model<never>, userId, 'updatedAt', page);
+      }>(WatchProgressModel as unknown as mongoose.Model<never>, user, 'updatedAt', page);
       return {
         items: items.map(({ entry, video }) => ({
           video,
@@ -217,9 +233,21 @@ export function createPlaybackService(deps: {
       await WatchProgressModel.deleteOne({ userId, videoId });
     },
 
-    /** Idempotent. Only watchable videos can be saved. */
-    async addFavourite(userId: Types.ObjectId, videoId: string) {
-      if (!(await VideoModel.exists({ _id: videoId, ...WATCHABLE }))) throw notFound();
+    /** Idempotent. Only videos the user may watch can be saved. */
+    async addFavourite(user: AuthenticatedUser, videoId: string) {
+      const video = await VideoModel.findOne({ _id: videoId, ...WATCHABLE })
+        .select('courseId')
+        .lean();
+      if (
+        !video ||
+        !(
+          inScope(await watchableCourses(user), video.courseId) ||
+          (await managesCourse(user, video.courseId))
+        )
+      ) {
+        throw notFound();
+      }
+      const userId = user._id;
       await FavouriteModel.updateOne(
         { userId, videoId },
         { $setOnInsert: { userId, videoId: new Types.ObjectId(videoId) } },
@@ -232,13 +260,13 @@ export function createPlaybackService(deps: {
     },
 
     async listFavourites(
-      userId: Types.ObjectId,
+      user: AuthenticatedUser,
       page: PaginationQuery,
     ): Promise<{ items: FavouriteDto[]; meta: ReturnType<typeof pageMeta> }> {
       const { items, meta } = await pageOfWatchable<{
         videoId: Types.ObjectId;
         createdAt: Date;
-      }>(FavouriteModel as unknown as mongoose.Model<never>, userId, 'createdAt', page);
+      }>(FavouriteModel as unknown as mongoose.Model<never>, user, 'createdAt', page);
       return {
         items: items.map(({ entry, video }) => ({
           video,

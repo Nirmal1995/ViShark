@@ -16,9 +16,11 @@ import {
   ORIGIN,
   buildAuthApp,
   connectTestInfra,
+  createCourse,
   createUser,
   disconnectTestInfra,
   login,
+  placeInCourse,
   resetTestData,
   testConfig,
 } from './setup.ts';
@@ -39,6 +41,8 @@ let app: ReturnType<typeof buildAuthApp>;
 type Session = Awaited<ReturnType<typeof login>>;
 let admin: Session;
 let viewer: Session;
+/** The viewer is enrolled; test videos are its lessons (ADR-049). */
+let courseId: Awaited<ReturnType<typeof createCourse>>;
 
 beforeAll(async () => {
   redis = await connectTestInfra(config);
@@ -54,6 +58,7 @@ beforeEach(async () => {
   await createUser({ email: 'viewer@example.com' });
   admin = await login(app, 'admin@example.com');
   viewer = await login(app, 'viewer@example.com');
+  courseId = await createCourse({ students: ['viewer@example.com'] });
 });
 afterAll(async () => {
   await processing?.close();
@@ -75,6 +80,7 @@ const api = (s: Session) => ({
 async function uploadedVideo() {
   const id = (await api(admin).post('/videos', { title: 'Glendalough in the rain' })).body.data
     .id as string;
+  await placeInCourse(id, courseId);
   const file = Buffer.alloc(2048, 7);
   Buffer.from([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]).copy(file);
   const started = await api(admin).post(`/admin/videos/${id}/upload`, {

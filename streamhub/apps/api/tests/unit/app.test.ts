@@ -107,6 +107,7 @@ describe('versioned API and docs', () => {
       'mfa/enable',
       'mfa/disable',
       'mfa/recovery-codes',
+      'accept-invitation',
     ]) {
       expect(doc.paths).toHaveProperty([`/api/v1/auth/${path}`]);
     }
@@ -129,13 +130,23 @@ describe('versioned API and docs', () => {
       '/api/v1/users/me/history',
       '/api/v1/users/me/favourites',
       '/api/v1/admin/audit-logs',
+      '/api/v1/admin/users',
+      '/api/v1/admin/users/{id}',
+      '/api/v1/admin/users/{id}/invitation',
+      '/api/v1/courses',
+      '/api/v1/courses/{id}',
+      '/api/v1/courses/{id}/teachers',
+      '/api/v1/courses/{id}/enrolments',
+      '/api/v1/courses/{id}/enrolments/{userId}',
+      '/api/v1/courses/{id}/lessons',
+      '/api/v1/courses/{id}/lessons/order',
     ]) {
       expect(doc.paths).toHaveProperty([path]);
     }
     const catalogueParams = doc.paths['/api/v1/videos'].get.parameters.map(
       (p: { name: string }) => p.name,
     );
-    expect(catalogueParams.sort()).toEqual(['categoryId', 'page', 'pageSize', 'q']);
+    expect(catalogueParams.sort()).toEqual(['categoryId', 'courseId', 'page', 'pageSize', 'q']);
     expect(doc.paths).toHaveProperty(['/api/v1/users/me/deactivate']);
     expect(doc.components.schemas.LoginBody.properties.email.example).toBe('you@example.com');
     expect(doc.components.responses.E401.content['application/json'].example.error.code).toBe(
