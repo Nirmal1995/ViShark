@@ -19,6 +19,20 @@ case "$(uname -m)" in
   *) echo "unsupported architecture $(uname -m)" >&2; exit 1 ;;
 esac
 
+# AWS CloudShell (Amazon Linux 2023) has a cut-down GnuPG without gpgv. Use
+# HashiCorp's signed package repository there: dnf checks the package
+# signature itself, and we confirm the key it trusted is HashiCorp's.
+if ! command -v gpgv >/dev/null && command -v dnf >/dev/null; then
+  if ! command -v terraform >/dev/null || ! terraform version | grep -q "v${VERSION}\$"; then
+    sudo curl -fsSL -o /etc/yum.repos.d/hashicorp.repo https://rpm.releases.hashicorp.com/AmazonLinux/hashicorp.repo
+    sudo dnf install -y -q "terraform-${VERSION}"
+  fi
+  rpm -q gpg-pubkey --qf '%{version}\n' | grep -qi "^${HASHICORP_KEY_FINGERPRINT: -8}\$" ||
+    { echo "the package key dnf trusted is not HashiCorp's release key" >&2; exit 1; }
+  terraform version
+  exit 0
+fi
+
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 cd "$work"
@@ -40,15 +54,8 @@ fingerprint="$(gpg --batch --quiet --with-colons --show-keys hashicorp.asc 2>/de
 gpg --batch --quiet --dearmor < hashicorp.asc > hashicorp.gpg
 sig="terraform_${VERSION}_SHA256SUMS.72D7468F.sig"
 sums="terraform_${VERSION}_SHA256SUMS"
-if command -v gpgv >/dev/null; then
-  gpgv --quiet --keyring "$work/hashicorp.gpg" "$sig" "$sums"
-else
-  # CloudShell ships GnuPG without gpgv: plain gpg against that one key file,
-  # never starting an agent. The fingerprint was checked above, so trusting
-  # this key is safe.
-  gpg --batch --quiet --no-autostart --no-default-keyring --keyring "$work/hashicorp.gpg" \
-    --trust-model always --verify "$sig" "$sums"
-fi
+command -v gpgv >/dev/null || { echo "gpgv is required to check the signature" >&2; exit 1; }
+gpgv --quiet --keyring "$work/hashicorp.gpg" "$sig" "$sums"
 grep " ${zip}\$" "terraform_${VERSION}_SHA256SUMS" | sha256sum --check --quiet
 
 mkdir -p "$DEST"

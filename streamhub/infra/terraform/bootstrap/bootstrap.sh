@@ -15,8 +15,8 @@ trap 'echo "bootstrap.sh: failed at line $LINENO" >&2' ERR
 cd "$(dirname "$0")"
 here="$PWD"
 
-bash ../../../scripts/ci/install-terraform.sh
 export PATH="$HOME/.local/bin:$PATH"
+bash ../../../scripts/ci/install-terraform.sh
 
 account_id="$(aws sts get-caller-identity --query Account --output text)"
 bucket="streamhub-tfstate-${account_id}"
