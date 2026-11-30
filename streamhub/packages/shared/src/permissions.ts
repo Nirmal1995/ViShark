@@ -30,6 +30,7 @@ export const PERMISSIONS = [
   'history:manage-own',
   // Enrol in two-factor authentication. Admins and teachers (ADR-030, ADR-049).
   'mfa:manage-own',
+  'registration:review',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -50,9 +51,22 @@ const TEACHER_PERMISSIONS: readonly Permission[] = [
   'mfa:manage-own',
 ];
 
+/**
+ * Supervisors approve or reject student sign-ups (which enrols the student)
+ * and look after their own account. They do not manage people or courses,
+ * and see no course content (ADR-053).
+ */
+const SUPERVISOR_PERMISSIONS: readonly Permission[] = [
+  'profile:manage-own',
+  'sessions:manage-own',
+  'mfa:manage-own',
+  'registration:review',
+];
+
 export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly Permission[]>> = {
   STUDENT: STUDENT_PERMISSIONS,
   TEACHER: TEACHER_PERMISSIONS,
+  SUPERVISOR: SUPERVISOR_PERMISSIONS,
   ADMIN: PERMISSIONS,
 };
 

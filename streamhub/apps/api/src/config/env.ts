@@ -90,6 +90,22 @@ const envSchema = z
     // Public self-registration. Off: accounts come from administrator
     // invitations only (ADR-049); POST /auth/register then answers 403.
     AUTH_PUBLIC_REGISTRATION: booleanFromString.default(false),
+    // Sign-ups wait for a supervisor or admin, who enrols the student by
+    // approving (ADR-053). Off: a sign-up is active at once, with no courses.
+    AUTH_SIGNUP_APPROVAL: booleanFromString.default(true),
+    // Staff (teachers, supervisors, admins) must sign in with an address on
+    // this domain; students may not use it (ADR-053). Unset: no domain rule.
+    STAFF_EMAIL_DOMAIN: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .regex(/^(?=.{3,253}$)([a-z0-9-]{1,63}\.)+[a-z]{2,63}$/, 'must be a domain name')
+      .optional(),
+    // Cloudflare Turnstile bot check on sign-up and teacher applications.
+    // Set both or neither; without them the forms rely on rate limits,
+    // email verification and human review.
+    TURNSTILE_SITE_KEY: z.string().min(1).max(100).optional(),
+    TURNSTILE_SECRET_KEY: z.string().min(1).max(200).optional(),
     // Requests per client IP to login/register per window.
     AUTH_IP_LIMIT: z.coerce.number().int().min(1).default(20),
     AUTH_IP_WINDOW_SECONDS: z.coerce.number().int().min(1).default(900),
@@ -225,6 +241,13 @@ const envSchema = z
         code: 'custom',
         path: ['S3_BUCKET_UPLOADS'],
         message: 'is required in production',
+      });
+    }
+    if (Boolean(env.TURNSTILE_SITE_KEY) !== Boolean(env.TURNSTILE_SECRET_KEY)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['TURNSTILE_SITE_KEY'],
+        message: 'set both TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY, or neither',
       });
     }
     if (Boolean(env.S3_ACCESS_KEY_ID) !== Boolean(env.S3_SECRET_ACCESS_KEY)) {

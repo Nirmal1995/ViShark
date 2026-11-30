@@ -1,0 +1,14 @@
+# Dashboards as code (ADR-052): the JSON files in /etc/grafana/dashboards
+# (deploy/dev/observability/grafana/dashboards). UI changes are not saved;
+# change the JSON and deploy.
+apiVersion: 1
+providers:
+  - name: streamhub
+    folder: StreamHub
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 60
+    options:
+      path: /etc/grafana/dashboards
+      foldersFromFilesStructure: false

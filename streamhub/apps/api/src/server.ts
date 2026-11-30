@@ -20,6 +20,7 @@ import { HealthService } from './modules/health/health.service.ts';
 import { createPlaybackService } from './modules/playback/playback.service.ts';
 import { createEcsLauncher } from './modules/processing/ecs-launcher.ts';
 import { createProcessingService } from './modules/processing/processing.service.ts';
+import { QUEUE_NAMES } from '@streamhub/contracts';
 import { createUploadsService } from './modules/uploads/uploads.service.ts';
 
 /** How often abandoned uploads are cleaned up. */
@@ -94,6 +95,7 @@ function main(): void {
       ? { launcher: createEcsLauncher({ config, logger }) }
       : {}),
   });
+  metrics.trackQueue(QUEUE_NAMES.transcode, () => processing.jobCounts());
   processing.startResultsConsumer();
 
   const uploads = createUploadsService({
@@ -106,7 +108,11 @@ function main(): void {
   auth.routes.push(...catalogRoutes({ uploads, playback, redis }));
 
   const webApp = config.WEB_APP_DIR
-    ? webAppHandler({ dir: config.WEB_APP_DIR, storageOrigins: storageOrigins(config) })
+    ? webAppHandler({
+        dir: config.WEB_APP_DIR,
+        storageOrigins: storageOrigins(config),
+        turnstile: Boolean(config.TURNSTILE_SITE_KEY),
+      })
     : undefined;
   const app = createApp({ config, logger, health, metrics, auth, webApp, version: VERSION });
 

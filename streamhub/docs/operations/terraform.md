@@ -22,7 +22,7 @@ What Terraform does **not** manage, on purpose:
 1. Sign up (free) and note the **account ID**: dashboard > the account's menu (three dots next to its name) > Copy account ID.
 2. Open **Zero Trust** once and pick the **Free** plan (choose a team name). Access needs it; tunnels live there too.
 3. If you already added your domain to Cloudflare by hand, note its **zone ID** (domain > Overview, right column). Otherwise Terraform adds the domain.
-4. My Profile > API Tokens > Create Token > Custom token, name `streamhub-terraform`:
+4. My Profile > API Tokens > Create Token > Custom token, name `     `:
    - Account: **Cloudflare Tunnel: Edit**, **Access: Apps and Policies: Edit**, **Account Settings: Read**
    - Zone: **Zone: Edit**, **Zone Settings: Edit**, **DNS: Edit**
    - Account resources: your account. Zone resources: **All zones from an account**, your account.

@@ -634,3 +634,23 @@ Decided by the owner: Terraform instead of the manual runbooks, managing the exi
 | Reviewed apply on main; name servers set at the registrar                 | pending        |
 | `app.<domain>` and `<domain>` served through their tunnels after redeploy | pending        |
 | A console change shows up as drift in the next plan                       | pending        |
+
+## Phase 7f and observability (2026-11-30)
+
+### Completed
+
+- Public sign-up with review (ADR-053): students choose a pack or courses, verify their email and wait as `PENDING`; a supervisor or admin approves (which enrols them) or rejects (which deletes the pending account). New role `SUPERVISOR` with only `registration:review`.
+- Teacher applications on `/apply`; the principal approves with a school address and the invitation goes to the personal one. Accounts gained a contact address for account emails.
+- Staff address rule (`STAFF_EMAIL_DOMAIN`), packs (admin page), the public catalogue, teacher contacts on the course page, optional Cloudflare Turnstile.
+- Web pages: sign-up, apply, sign-up queue, packs; supervisors start at the queue.
+- Observability (ADR-052): Prometheus, Grafana, node-exporter, cAdvisor, redis_exporter and blackbox_exporter on the dev server; three dashboards and 15 alert rules as code with promtool tests; a `bullmq_queue_jobs` gauge in the API; promtool in CI.
+- Tests: 13 integration tests for sign-up and review, unit tests for Turnstile, the staff rule, the queue gauge and the CSP; a browser run of the whole flow (pack, supervisor invitation, teacher application, sign-up, pending sign-in, approval, enrolment, teacher contact).
+
+### Errors encountered
+
+1. The local API would not start against a new test database: the local MongoDB user has no rights there. Used the local dev database and created the admin with the CLI.
+2. The error-ratio recording rule returned no data when there were no 5xx at all (an empty numerator). It now returns 0, found by querying every dashboard expression against a real Prometheus.
+
+### Outcome
+
+The platform takes sign-ups end to end; the dev server is monitored from inside and from outside. Not yet: alert delivery (Alertmanager), SES production access for sign-up emails to arbitrary addresses, Turnstile keys.

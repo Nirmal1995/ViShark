@@ -10,7 +10,7 @@ import type {
   UpdateCourseBody,
 } from '@streamhub/contracts';
 import mongoose, { Types } from 'mongoose';
-import { badRequest, notFound } from '../../common/errors.ts';
+import { invalidField, notFound } from '../../common/errors.ts';
 import { pageMeta, skipFor } from '../../common/pagination.ts';
 import type { AuthenticatedUser } from '../../middleware/authenticate.ts';
 import { CategoryModel } from '../categories/category.model.ts';
@@ -31,9 +31,6 @@ type Viewer = Pick<AuthenticatedUser, '_id' | 'role'>;
 
 /** An $in filter the server builds itself (sanitizeFilter would neutralise it otherwise). */
 const idsIn = (values: readonly unknown[]) => mongoose.trusted({ $in: values }) as never;
-
-const invalidField = (path: string, message: string) =>
-  badRequest('Request validation failed', [{ location: 'body', path, message }]);
 
 async function assertSubject(subjectId: string | null | undefined): Promise<void> {
   if (subjectId && !(await CategoryModel.exists({ _id: subjectId }))) {
@@ -150,6 +147,13 @@ export async function getCourse(viewer: Viewer, id: string): Promise<CourseDetai
     .sort({ position: 1, _id: 1 })
     .lean<LeanVideo[]>();
   const categoryOf = await withCategories(videos);
+  // Teachers' school addresses for the people who can open this course
+  // (ADR-053), so students know where to write.
+  const teachers = course.teacherIds.length
+    ? await UserModel.find({ _id: idsIn(course.teacherIds), status: 'ACTIVE' })
+        .select('email displayName')
+        .lean()
+    : [];
   const lessons: LessonDto[] = videos.map((video) => {
     if (!manager)
       return { ...toCatalogueVideoDto(video, categoryOf(video)), position: video.position };
@@ -161,7 +165,15 @@ export async function getCourse(viewer: Viewer, id: string): Promise<CourseDetai
       processingStatus: full.processingStatus,
     };
   });
-  return { ...dto!, lessons };
+  return {
+    ...dto!,
+    lessons,
+    teacherContacts: teachers.map((t) => ({
+      id: t._id.toString(),
+      displayName: t.displayName,
+      email: t.email,
+    })),
+  };
 }
 
 export async function createCourse(createdBy: Types.ObjectId, body: CreateCourseBody) {

@@ -1,5 +1,6 @@
 # The dev server's runtime: the API (image from ECR, pinned by digest),
-# Redis, Mailpit and, once configured, the Cloudflare Tunnel. MongoDB is
+# Redis, Mailpit and, once configured, the Cloudflare Tunnel and the
+# observability stack (Prometheus, Grafana, exporters; ADR-052). MongoDB is
 # MongoDB Atlas; nothing here listens on a public interface: the public way in
 # is the tunnel (outbound only), and SSM port forwarding still works for
 # Mailpit and the API.
@@ -102,5 +103,156 @@ services:
     restart: unless-stopped
     logging: *logging
 
+  # Observability (ADR-052): Prometheus, Grafana and the exporters, on the
+  # Compose network only. Grafana is reached through the tunnel at
+  # https://grafana.<domain>, behind Cloudflare Access and its own login.
+  # Runs with the "observability" profile, which the hooks enable once the
+  # SSM parameter GRAFANA_ADMIN_PASSWORD exists.
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    profiles: [observability]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --storage.tsdb.retention.size=2GB
+    volumes:
+      - ./observability/prometheus:/etc/prometheus:ro
+      - /etc/streamhub/prometheus-targets:/etc/prometheus/targets:ro
+      - prometheus-data:/prometheus
+    depends_on:
+      - api
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    deploy:
+      resources:
+        limits:
+          memory: 320m
+    restart: unless-stopped
+    logging: *logging
+
+  grafana:
+    image: grafana/grafana:13.3.2
+    profiles: [observability]
+    env_file:
+      - path: /etc/streamhub/grafana.env # GF_SERVER_ROOT_URL, written by after-install
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      # The password is a file (root-written, readable by Grafana's uid only),
+      # so it is not in the container's environment or `docker inspect`.
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+      GF_SECURITY_COOKIE_SECURE: 'true'
+      GF_SECURITY_COOKIE_SAMESITE: strict
+      GF_SECURITY_DISABLE_GRAVATAR: 'true'
+      GF_SECURITY_CONTENT_SECURITY_POLICY: 'true'
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+      GF_AUTH_ANONYMOUS_ENABLED: 'false'
+      GF_AUTH_DISABLE_LOGIN_FORM: 'false'
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: 'false'
+      GF_NEWS_NEWS_FEED_ENABLED: 'false'
+      GF_PLUGINS_PREINSTALL_DISABLED: 'true'
+      GF_LOG_MODE: console
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/etc/grafana/dashboards:ro
+      - /etc/streamhub/grafana_admin_password:/run/secrets/grafana_admin_password:ro
+      - grafana-data:/var/lib/grafana
+    # Also on the host's loopback, for SSM port forwarding while Cloudflare
+    # Access is not set up for your email yet.
+    ports:
+      - '127.0.0.1:3000:3000'
+    depends_on:
+      - prometheus
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+    restart: unless-stopped
+    logging: *logging
+
+  # Host metrics. pid: host and the read-only root mount let it see the
+  # instance's CPU, memory and disks (network counters are this container's).
+  node-exporter:
+    image: prom/node-exporter:v1.13.1
+    profiles: [observability]
+    command:
+      - --path.rootfs=/host
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run|var/lib/docker/.+)($$|/)
+    pid: host
+    volumes:
+      - /:/host:ro,rslave
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    deploy:
+      resources:
+        limits:
+          memory: 48m
+    restart: unless-stopped
+    logging: *logging
+
+  # Per-container CPU, memory and network. Read-only mounts, no privileged mode.
+  cadvisor:
+    image: ghcr.io/google/cadvisor:v0.61.1
+    profiles: [observability]
+    command:
+      - --docker_only=true
+      - --housekeeping_interval=30s
+      - --store_container_labels=false
+      - --disable_metrics=advtcp,cpu_topology,cpuset,disk,diskIO,hugetlb,memory_numa,percpu,perf_event,process,referenced_memory,resctrl,sched,tcp,udp
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    security_opt: ['no-new-privileges:true']
+    deploy:
+      resources:
+        limits:
+          memory: 160m
+    restart: unless-stopped
+    logging: *logging
+
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.99.0
+    profiles: [observability]
+    env_file:
+      - path: /etc/streamhub/redis-exporter.env # REDIS_ADDR and REDIS_PASSWORD, root only
+    depends_on:
+      redis:
+        condition: service_healthy
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    deploy:
+      resources:
+        limits:
+          memory: 48m
+    restart: unless-stopped
+    logging: *logging
+
+  blackbox-exporter:
+    image: prom/blackbox-exporter:v0.29.1
+    profiles: [observability]
+    command: ['--config.file=/etc/blackbox/blackbox.yml']
+    volumes:
+      - ./observability/blackbox:/etc/blackbox:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    deploy:
+      resources:
+        limits:
+          memory: 48m
+    restart: unless-stopped
+    logging: *logging
+
 volumes:
   redis-data:
+  prometheus-data:
+  grafana-data:

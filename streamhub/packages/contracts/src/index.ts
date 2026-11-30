@@ -5,3 +5,4 @@ export * from './playback.ts';
 export * from './jobs.ts';
 export * from './users.ts';
 export * from './courses.ts';
+export * from './registrations.ts';

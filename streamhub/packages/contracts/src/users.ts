@@ -4,16 +4,22 @@ import { displayNameSchema, emailSchema, emailTokenSchema, passwordSchema } from
 import { objectIdSchema, paginationQuerySchema } from './catalog.ts';
 
 /**
- * Accounts managed by administrators (ADR-049): invitations, the user list,
- * role and status changes. People never create their own account; they
- * accept an invitation and choose a password.
+ * Accounts managed by administrators (ADR-049, ADR-053): invitations, the
+ * user list, role and status changes. Staff are invited; students sign up
+ * and wait for a reviewer (PENDING). A rejected sign-up's account is deleted.
  */
-export const USER_STATUSES = ['INVITED', 'ACTIVE', 'DEACTIVATED'] as const;
+export const USER_STATUSES = ['INVITED', 'PENDING', 'ACTIVE', 'DEACTIVATED'] as const;
 
+/**
+ * contactEmail: where account emails go when the login address is the
+ * school's own (staff sign in with name@school, get their activation link at
+ * a personal address).
+ */
 export const inviteUserBodySchema = z.strictObject({
   email: emailSchema,
   displayName: displayNameSchema,
   role: z.enum(ROLES).default('STUDENT'),
+  contactEmail: emailSchema.optional(),
 });
 
 export const acceptInvitationBodySchema = z.strictObject({
@@ -42,6 +48,7 @@ export const adminUserDtoSchema = z.object({
   displayName: z.string(),
   role: z.enum(ROLES),
   status: z.enum(USER_STATUSES),
+  contactEmail: z.string().nullable(),
   mfaEnabled: z.boolean(),
   lastLoginAt: z.string().nullable(),
   createdAt: z.string(),

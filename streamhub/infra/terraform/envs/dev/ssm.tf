@@ -1,4 +1,6 @@
 # Settings the deploy hook reads from /streamhub/dev/ (runbook steps 10 to 14).
+# STAFF_EMAIL_DOMAIN: staff sign in with an address on it (ADR-053).
+# GRAFANA_ROOT_URL: Grafana's public address behind the tunnel (ADR-052).
 # Secrets the team creates by hand (MONGO_URL, SESSION_SECRET,
 # MFA_ENCRYPTION_KEY, REDIS_PASSWORD) are deliberately NOT here: Terraform
 # would copy them into its state.
@@ -15,6 +17,8 @@ locals {
     WEB_ORIGIN          = local.web_origin
     MAIL_TRANSPORT      = var.mail_transport
     MAIL_FROM           = "StreamHub <no-reply@${var.domain}>"
+    STAFF_EMAIL_DOMAIN  = var.domain
+    GRAFANA_ROOT_URL    = "https://grafana.${var.domain}"
   }
 }
 
@@ -32,4 +36,19 @@ resource "aws_ssm_parameter" "app_tunnel_token" {
   name  = "/streamhub/dev/CLOUDFLARE_TUNNEL_TOKEN"
   type  = "SecureString"
   value = data.cloudflare_zero_trust_tunnel_cloudflared_token.this["app"].token
+}
+
+# Grafana's admin password (ADR-052): generated during apply and written only
+# to SSM (write-only argument), never to the Terraform state. The deploy hook
+# gives it to the Grafana container alone. Bump the version to rotate it.
+ephemeral "random_password" "grafana_admin" {
+  length  = 32
+  special = false
+}
+
+resource "aws_ssm_parameter" "grafana_admin_password" {
+  name             = "/streamhub/dev/GRAFANA_ADMIN_PASSWORD"
+  type             = "SecureString"
+  value_wo         = ephemeral.random_password.grafana_admin.result
+  value_wo_version = 1
 }

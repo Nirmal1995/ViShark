@@ -22,6 +22,8 @@ import { ok } from '../../common/http.ts';
 import { requireAuth, requirePermission } from '../../middleware/authenticate.ts';
 import { rateLimit } from '../../middleware/rate-limit.ts';
 import { validate } from '../../middleware/validate.ts';
+import type { BotCheck } from '../../infrastructure/turnstile.ts';
+import { botCheckFailed } from '../registrations/registrations.routes.ts';
 import { toUserDto } from '../users/user.dto.ts';
 import type { AuthService } from './auth.service.ts';
 import type { InvitationService } from './invitations.service.ts';
@@ -38,6 +40,8 @@ export function authRouter(deps: {
   cookieSecure: boolean;
   /** Off: accounts come from administrator invitations only (ADR-049). */
   publicRegistration: boolean;
+  /** Cloudflare Turnstile on sign-up; always passes when not configured. */
+  botCheck?: BotCheck;
   limits: { ipLimit: number; ipWindowSeconds: number };
 }): Router {
   const router = Router();
@@ -72,7 +76,7 @@ export function authRouter(deps: {
     '/register',
     ipLimiter('register'),
     validate({ body: registerBodySchema }),
-    async (_req, res) => {
+    async (req, res) => {
       if (!deps.publicRegistration) {
         throw new AppError(
           403,
@@ -81,6 +85,9 @@ export function authRouter(deps: {
         );
       }
       const { body } = res.locals.validated as { body: RegisterBody };
+      if (deps.botCheck && !(await deps.botCheck(body.turnstileToken, req.ip))) {
+        throw botCheckFailed();
+      }
       await deps.auth.register(body);
       res.status(202).json(
         ok({

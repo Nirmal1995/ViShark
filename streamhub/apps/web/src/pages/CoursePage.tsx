@@ -55,6 +55,18 @@ export function CoursePage() {
         {course.status === 'ARCHIVED' ? <Badge tone="muted">Archived</Badge> : null}
       </div>
       {course.description ? <p className="lead">{course.description}</p> : null}
+      {course.teacherContacts.length > 0 ? (
+        <p className="contacts">
+          Questions? Email{' '}
+          {course.teacherContacts.map((t, i) => (
+            <span key={t.id}>
+              {i > 0 ? ', ' : ''}
+              {t.displayName} at <a href={`mailto:${t.email}`}>{t.email}</a>
+            </span>
+          ))}
+          .
+        </p>
+      ) : null}
 
       <h2>Lessons</h2>
       <LessonList course={course} manages={manages} onChanged={reload} />

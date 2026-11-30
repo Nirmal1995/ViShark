@@ -3,10 +3,10 @@
 # checksum-verified security scanners. A local action, so no third-party code
 # runs here beyond the pinned GitHub actions it calls.
 name: Set up StreamHub toolchain
-description: Node, pnpm, dependency cache and (optionally) gitleaks and Trivy
+description: Node, pnpm, dependency cache and (optionally) gitleaks, Trivy and promtool
 inputs:
   scanners:
-    description: Install gitleaks and Trivy
+    description: Install gitleaks, Trivy and promtool
     default: "false"
   install-dependencies:
     description: Run pnpm install --frozen-lockfile
@@ -44,7 +44,7 @@ runs:
       # in pnpm-workspace.yaml (allowBuilds).
       run: pnpm install --frozen-lockfile
 
-    - name: Install gitleaks and Trivy (checksum verified)
+    - name: Install gitleaks, Trivy and promtool (checksum verified)
       if: inputs.scanners == 'true'
       shell: bash
       working-directory: streamhub

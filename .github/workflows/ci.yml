@@ -58,6 +58,9 @@ jobs:
       - name: Security scans (gitleaks, pnpm audit, Trivy)
         run: bash scripts/ci/security-scan.sh
 
+      - name: Observability config (promtool, dashboards, compose)
+        run: bash scripts/ci/observability-check.sh
+
       - name: Integration tests (MongoDB, Redis, storage, Mailpit)
         run: bash scripts/ci/integration.sh
 

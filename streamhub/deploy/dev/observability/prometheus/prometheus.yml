@@ -1,0 +1,58 @@
+# Prometheus on the dev server (ADR-052). Everything it scrapes is on the
+# Compose network; nothing here is published to the host or the internet.
+# Paths are relative to this file (/etc/prometheus in the container), so
+# `promtool check config` in CI checks exactly what runs.
+global:
+  scrape_interval: 30s
+  scrape_timeout: 10s
+  evaluation_interval: 30s
+  external_labels:
+    env: dev
+
+rule_files:
+  - rules/*.yml
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ['localhost:9090']
+
+  # The API's metrics port (4001), never published: http_requests_total,
+  # http_request_duration_seconds, dependency_up, bullmq_queue_jobs, Node.js.
+  - job_name: api
+    static_configs:
+      - targets: ['api:4001']
+
+  - job_name: node
+    static_configs:
+      - targets: ['node-exporter:9100']
+
+  - job_name: cadvisor
+    scrape_interval: 60s
+    static_configs:
+      - targets: ['cadvisor:8080']
+    metric_relabel_configs:
+      # Only the containers themselves, not every cgroup on the host.
+      - source_labels: [name]
+        regex: ''
+        action: drop
+
+  - job_name: redis
+    static_configs:
+      - targets: ['redis-exporter:9121']
+
+  # Outside-in checks through Cloudflare and the tunnel, the way users come
+  # in. The deploy hook writes the targets (from WEB_ORIGIN) to targets/.
+  - job_name: blackbox
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    file_sd_configs:
+      - files: ['targets/probes.json']
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115

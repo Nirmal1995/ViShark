@@ -53,6 +53,16 @@ import {
   historyEntryDtoSchema,
   playbackDtoSchema,
   progressBodySchema,
+  approveRegistrationBodySchema,
+  createPackBodySchema,
+  packDtoSchema,
+  publicCatalogueDtoSchema,
+  registrationDtoSchema,
+  registrationOptionsDtoSchema,
+  registrationsQuerySchema,
+  rejectRegistrationBodySchema,
+  teacherApplicationBodySchema,
+  updatePackBodySchema,
 } from '@streamhub/contracts';
 import { z } from 'zod';
 
@@ -232,7 +242,12 @@ export function buildOpenApiDocument(version: string) {
       {
         name: 'accounts',
         description:
-          'Account administration: invitations, roles and status. Public sign-up is off; people accept an invitation.',
+          'Account administration: invitations, roles and status. Staff are invited; with a staff domain set, they sign in with an address on it (ADR-053).',
+      },
+      {
+        name: 'sign-up',
+        description:
+          'Public catalogue, student sign-up review and teacher applications (ADR-053). Supervisors and admins review students; admins review teachers and manage packs.',
       },
       { name: 'categories', description: 'Subjects (categories), managed by administrators' },
       {
@@ -299,7 +314,7 @@ export function buildOpenApiDocument(version: string) {
           tags: ['auth'],
           summary: 'Register',
           description:
-            'Only when public sign-up is on (AUTH_PUBLIC_REGISTRATION); otherwise 403 REGISTRATION_CLOSED, since accounts come from invitations (ADR-049). Always 202 with the same body, whether or not the email is already registered (no account enumeration). New accounts receive a verification email; an existing owner receives a notice instead.',
+            'Only when public sign-up is on (AUTH_PUBLIC_REGISTRATION); otherwise 403 REGISTRATION_CLOSED, since accounts come from invitations (ADR-049). Always 202 with the same body, whether or not the email is already registered (no account enumeration). New accounts receive a verification email; an existing owner receives a notice instead. With sign-up approval on (AUTH_SIGNUP_APPROVAL), the body must name a pack or courses, the account is PENDING, and a supervisor or admin approves it (ADR-053). With Turnstile configured, turnstileToken is required (400 BOT_CHECK_FAILED).',
           requestBody: { required: true, content: json('RegisterBody') },
           responses: {
             '202': {
@@ -715,6 +730,135 @@ export function buildOpenApiDocument(version: string) {
               'NOT_INVITED',
               'This account has already been activated',
             ),
+            ...errors('400', '401', '403', '404'),
+          },
+        },
+      },
+      '/api/v1/catalogue': {
+        get: {
+          tags: ['sign-up'],
+          summary: 'Public catalogue',
+          description: 'Active courses and packs, for the sign-up page. No sign-in needed.',
+          responses: {
+            '200': { description: 'Catalogue', content: dataOf(ref('PublicCatalogueDto')) },
+          },
+        },
+      },
+      '/api/v1/registrations/options': {
+        get: {
+          tags: ['sign-up'],
+          summary: 'Sign-up settings',
+          description:
+            'Whether sign-up is open, whether it needs approval, and the Turnstile site key (null when the bot check is off).',
+          responses: {
+            '200': { description: 'Options', content: dataOf(ref('RegistrationOptionsDto')) },
+          },
+        },
+      },
+      '/api/v1/teacher-applications': {
+        post: {
+          tags: ['sign-up'],
+          summary: 'Apply to teach',
+          description:
+            'Public. The principal reviews it; approval creates a school account and emails an activation link to this address. A repeat application while one is pending is answered the same way and ignored.',
+          requestBody: { required: true, content: json('TeacherApplicationBody') },
+          responses: {
+            '202': {
+              description: 'Received',
+              content: message('Thank you. If your application is approved, we will email you.'),
+            },
+            ...errors('400', '403', '429'),
+          },
+        },
+      },
+      '/api/v1/admin/registrations': {
+        get: {
+          tags: ['sign-up'],
+          summary: 'Review queue',
+          description:
+            'kind=STUDENT for supervisors and admins; kind=TEACHER for admins. Pending requests oldest first.',
+          security: sessionOnly,
+          parameters: queryParams(registrationsQuerySchema),
+          responses: {
+            '200': { description: 'Requests', content: pageOf('RegistrationDto') },
+            ...errors('400', '401', '403'),
+          },
+        },
+      },
+      '/api/v1/admin/registrations/{id}/approve': {
+        post: {
+          tags: ['sign-up'],
+          summary: 'Approve',
+          description:
+            'Student: activates the account and enrols them (needs a confirmed email). Teacher: loginEmail is the school address; an invitation goes to the personal address they applied with.',
+          security: authenticated,
+          parameters: [idParam],
+          requestBody: { required: true, content: json('ApproveRegistrationBody') },
+          responses: {
+            '200': { description: 'Approved', content: message('Approved.') },
+            '409': errorResponse(
+              'Already reviewed, email not confirmed, or address taken',
+              'ALREADY_REVIEWED',
+              'This request has already been reviewed',
+            ),
+            ...errors('400', '401', '403', '404'),
+          },
+        },
+      },
+      '/api/v1/admin/registrations/{id}/reject': {
+        post: {
+          tags: ['sign-up'],
+          summary: 'Reject',
+          description:
+            'Student: the pending account is deleted. The person gets an email with the reason, if one is given.',
+          security: authenticated,
+          parameters: [idParam],
+          requestBody: { required: true, content: json('RejectRegistrationBody') },
+          responses: {
+            '200': { description: 'Rejected', content: message('Rejected.') },
+            '409': errorResponse(
+              'Already reviewed',
+              'ALREADY_REVIEWED',
+              'This request has already been reviewed',
+            ),
+            ...errors('400', '401', '403', '404'),
+          },
+        },
+      },
+      '/api/v1/admin/packs': {
+        get: {
+          tags: ['sign-up'],
+          summary: 'List packs',
+          security: sessionOnly,
+          responses: {
+            '200': {
+              description: 'Packs',
+              content: dataOf({ type: 'array', items: ref('PackDto') }),
+            },
+            ...errors('401', '403'),
+          },
+        },
+        post: {
+          tags: ['sign-up'],
+          summary: 'Create a pack',
+          security: authenticated,
+          requestBody: { required: true, content: json('CreatePackBody') },
+          responses: {
+            '201': { description: 'Created', content: dataOf(ref('PackDto')) },
+            ...errors('400', '401', '403'),
+          },
+        },
+      },
+      '/api/v1/admin/packs/{id}': {
+        patch: {
+          tags: ['sign-up'],
+          summary: 'Change a pack',
+          description: 'Archive a pack to take it off the sign-up page.',
+          security: authenticated,
+          parameters: [idParam],
+          requestBody: { required: true, content: json('UpdatePackBody') },
+          responses: {
+            '200': { description: 'Updated', content: dataOf(ref('PackDto')) },
             ...errors('400', '401', '403', '404'),
           },
         },
@@ -1327,6 +1471,15 @@ export function buildOpenApiDocument(version: string) {
         CourseDetailDto: schema(courseDetailDtoSchema),
         EnrolmentDto: schema(enrolmentDtoSchema),
         SessionDto: schema(sessionDtoSchema),
+        TeacherApplicationBody: body(teacherApplicationBodySchema),
+        ApproveRegistrationBody: body(approveRegistrationBodySchema),
+        RejectRegistrationBody: body(rejectRegistrationBodySchema),
+        RegistrationDto: schema(registrationDtoSchema),
+        CreatePackBody: body(createPackBodySchema),
+        UpdatePackBody: body(updatePackBodySchema),
+        PackDto: schema(packDtoSchema),
+        PublicCatalogueDto: schema(publicCatalogueDtoSchema),
+        RegistrationOptionsDto: schema(registrationOptionsDtoSchema),
       },
       responses: {
         E400: errorResponse('Validation failed', 'BAD_REQUEST', 'Request validation failed', [

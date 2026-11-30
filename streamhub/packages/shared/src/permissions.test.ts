@@ -37,6 +37,24 @@ describe('can', () => {
     expect(can('TEACHER', permission)).toBe(false);
   });
 
+  it('lets supervisors review sign-ups and nothing else of the school', () => {
+    expect(can('SUPERVISOR', 'registration:review')).toBe(true);
+    expect(can('SUPERVISOR', 'mfa:manage-own')).toBe(true);
+    for (const permission of [
+      'course:read',
+      'course:manage',
+      'user:manage',
+      'video:read',
+    ] as const) {
+      expect(can('SUPERVISOR', permission)).toBe(false);
+    }
+  });
+
+  it('keeps sign-up review away from students and teachers', () => {
+    expect(can('STUDENT', 'registration:review')).toBe(false);
+    expect(can('TEACHER', 'registration:review')).toBe(false);
+  });
+
   it('grants admins every permission', () => {
     for (const permission of PERMISSIONS) expect(can('ADMIN', permission)).toBe(true);
   });

@@ -62,6 +62,19 @@ if [ -n "$mail_from" ]; then
     die "MAIL_FROM must look like: StreamHub <no-reply@example.com>"
   printf "MAIL_FROM='%s'\n" "$mail_from" >> "$secrets_tmp"
 fi
+# Sign-up (ADR-053): the staff address domain, and the optional Turnstile bot
+# check (both keys or neither; the API refuses to start with only one).
+staff_domain="${params[STAFF_EMAIL_DOMAIN]:-}"
+if [ -n "$staff_domain" ]; then
+  [[ "$staff_domain" =~ ^([a-z0-9-]+\.)+[a-z]{2,}$ ]] || die "STAFF_EMAIL_DOMAIN must be a domain name"
+  printf "STAFF_EMAIL_DOMAIN='%s'\n" "$staff_domain" >> "$secrets_tmp"
+fi
+for key in TURNSTILE_SITE_KEY TURNSTILE_SECRET_KEY; do
+  value="${params[$key]:-}"
+  [ -n "$value" ] || continue
+  [[ "$value" =~ ^[A-Za-z0-9._-]+$ ]] || die "${key} contains unexpected characters"
+  printf "%s='%s'\n" "$key" "$value" >> "$secrets_tmp"
+done
 redis_password="${params[REDIS_PASSWORD]}"
 [[ "$redis_password" =~ ^[A-Za-z0-9]{32,}$ ]] || die "REDIS_PASSWORD must be at least 32 letters or digits"
 printf "REDIS_URL='redis://:%s@redis:6379/0'\n" "$redis_password" >> "$secrets_tmp"
@@ -93,6 +106,38 @@ else
   rm -f "$RUNTIME_DIR/tunnel.env"
 fi
 unset tunnel_token
+
+# Observability (ADR-052): runs once Terraform created GRAFANA_ADMIN_PASSWORD.
+# Each container gets only its own secret, in its own file.
+grafana_password="${params[GRAFANA_ADMIN_PASSWORD]:-}"
+if [ -n "$grafana_password" ]; then
+  [[ "$grafana_password" =~ ^[A-Za-z0-9]{24,}$ ]] || die "GRAFANA_ADMIN_PASSWORD must be 24+ letters or digits"
+  # Grafana runs as uid 472 and reads the password from this file.
+  printf '%s' "$grafana_password" > "$RUNTIME_DIR/grafana_admin_password"
+  chown 472:0 "$RUNTIME_DIR/grafana_admin_password"
+  chmod 0400 "$RUNTIME_DIR/grafana_admin_password"
+  grafana_root_url="${params[GRAFANA_ROOT_URL]:-http://localhost:3000}"
+  [[ "$grafana_root_url" =~ ^https?://[a-z0-9.:-]+$ ]] || die "GRAFANA_ROOT_URL must look like https://grafana.example.com"
+  printf 'GF_SERVER_ROOT_URL=%s\n' "$grafana_root_url" > "$RUNTIME_DIR/grafana.env"
+  # The exporter needs the Redis password; nothing else in that file.
+  printf 'REDIS_ADDR=redis://redis:6379\nREDIS_PASSWORD=%s\n' "$redis_password" > "$RUNTIME_DIR/redis-exporter.env"
+  chmod 0400 "$RUNTIME_DIR/redis-exporter.env"
+  # Outside-in probes (blackbox exporter): the public app, through Cloudflare.
+  mkdir -p "$RUNTIME_DIR/prometheus-targets"
+  chmod 0755 "$RUNTIME_DIR/prometheus-targets"
+  if [ -n "$web_origin" ]; then
+    printf '[{"targets": ["%s/health/ready", "%s/login"], "labels": {"site": "app"}}]\n' \
+      "$web_origin" "$web_origin" > "$RUNTIME_DIR/prometheus-targets/probes.json"
+  else
+    printf '[]\n' > "$RUNTIME_DIR/prometheus-targets/probes.json"
+  fi
+  chmod 0644 "$RUNTIME_DIR/prometheus-targets/probes.json"
+  COMPOSE+=(--profile observability)
+  log "observability enabled"
+else
+  rm -f "$RUNTIME_DIR/grafana_admin_password" "$RUNTIME_DIR/grafana.env" "$RUNTIME_DIR/redis-exporter.env"
+fi
+unset grafana_password
 log "secrets written to $RUNTIME_DIR (root only)"
 
 # Redis listens on the instance's private address too, so Fargate worker

@@ -10,6 +10,7 @@ import { createApp } from '../../src/app.ts';
 import { loadConfig, type AppConfig } from '../../src/config/env.ts';
 import { createMemoryMailer, type Mailer } from '../../src/infrastructure/mailer.ts';
 import { createRedis } from '../../src/infrastructure/redis.ts';
+import type { BotCheck } from '../../src/infrastructure/turnstile.ts';
 import { catalogRoutes } from '../../src/modules/catalog.ts';
 import {
   createS3Client,
@@ -77,6 +78,8 @@ export function testConfig(overrides: Record<string, string> = {}): AppConfig {
     // The older auth tests sign up through /auth/register; invitation tests
     // switch it off (the production default).
     AUTH_PUBLIC_REGISTRATION: 'true',
+    // Most suites sign people up and sign them in; the approval flow has its own.
+    AUTH_SIGNUP_APPROVAL: 'false',
     LOG_LEVEL: 'silent',
     ...overrides,
   });
@@ -135,6 +138,7 @@ export function buildAuthApp(options: {
   uploads?: UploadsService;
   /** Queues processing after uploads; without it, nothing is queued. */
   processing?: ProcessingService;
+  botCheck?: BotCheck;
 }) {
   const config = options.config ?? testConfig();
   const uploads =
@@ -153,6 +157,7 @@ export function buildAuthApp(options: {
     mongoClientPromise: Promise.resolve(mongoose.connection.getClient()),
     ...(options.policy ? { policy: options.policy } : {}),
     ...(options.now ? { now: options.now } : {}),
+    ...(options.botCheck ? { botCheck: options.botCheck } : {}),
   });
   const playback = createPlaybackService({
     storage: testStorage(config),
@@ -175,7 +180,7 @@ export function buildAuthApp(options: {
 export async function createUser(
   overrides: Partial<{
     email: string;
-    role: 'STUDENT' | 'TEACHER' | 'ADMIN';
+    role: 'STUDENT' | 'TEACHER' | 'SUPERVISOR' | 'ADMIN';
     displayName: string;
     verified: boolean;
     status: 'ACTIVE' | 'DEACTIVATED';

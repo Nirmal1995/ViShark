@@ -1,8 +1,12 @@
+import { USER_STATUSES } from '@streamhub/contracts';
 import { ROLES, type Role } from '@streamhub/shared';
 import mongoose, { Schema, type InferSchemaType, type Model, type Types } from 'mongoose';
 
-/** INVITED: created by an administrator; becomes ACTIVE when the person sets a password (ADR-049). */
-export const USER_STATUSES = ['INVITED', 'ACTIVE', 'DEACTIVATED'] as const;
+/**
+ * INVITED: created by an administrator; becomes ACTIVE when the person sets a
+ * password (ADR-049). PENDING: a student sign-up waiting for a reviewer (ADR-053).
+ */
+export { USER_STATUSES };
 export type UserStatus = (typeof USER_STATUSES)[number];
 
 /**
@@ -20,6 +24,11 @@ const userSchema = new Schema(
       trim: true,
       maxlength: 254,
     },
+    /**
+     * Where account emails go when it is not the login address: staff sign in
+     * with the school's address and get their links at a personal one (ADR-053).
+     */
+    contactEmail: { type: String, default: null, lowercase: true, trim: true, maxlength: 254 },
     /** Null only while an invitation is pending: such an account cannot sign in. */
     passwordHash: { type: String, default: null, select: false },
     displayName: { type: String, required: true, trim: true, maxlength: 60 },
@@ -61,3 +70,8 @@ export type UserDocument = InferSchemaType<typeof userSchema> & {
 export const UserModel: Model<UserDocument> =
   (mongoose.models.User as Model<UserDocument> | undefined) ??
   mongoose.model<UserDocument>('User', userSchema);
+
+/** The address account emails go to: the contact address if there is one, else the login. */
+export function inboxOf(user: { email: string; contactEmail?: string | null }): string {
+  return user.contactEmail ?? user.email;
+}

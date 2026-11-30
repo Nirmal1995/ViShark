@@ -51,5 +51,31 @@ export function createMetrics() {
     next();
   };
 
-  return { registry, middleware, dependencyUp };
+  // Queue depth by state, read from Redis at scrape time (ADR-052). A Redis
+  // outage leaves the series empty rather than failing the whole scrape;
+  // dependency_up already reports the outage.
+  const queueSources = new Map<string, () => Promise<Record<string, number>>>();
+  new Gauge({
+    name: 'bullmq_queue_jobs',
+    help: 'Jobs in a BullMQ queue by state, at scrape time',
+    labelNames: ['queue', 'state'] as const,
+    registers: [registry],
+    async collect() {
+      this.reset();
+      for (const [queue, counts] of queueSources) {
+        try {
+          for (const [state, value] of Object.entries(await counts())) {
+            this.set({ queue, state }, value);
+          }
+        } catch {
+          // Redis unavailable: no sample for this queue on this scrape.
+        }
+      }
+    },
+  });
+  const trackQueue = (queue: string, counts: () => Promise<Record<string, number>>) => {
+    queueSources.set(queue, counts);
+  };
+
+  return { registry, middleware, dependencyUp, trackQueue };
 }

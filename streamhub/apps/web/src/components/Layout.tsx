@@ -1,7 +1,6 @@
 import { NavLink, Outlet, useNavigate } from 'react-router';
 import { useAuth } from '../auth/AuthContext.tsx';
-
-const ROLE_LABEL = { STUDENT: 'Student', TEACHER: 'Teacher', ADMIN: 'Administrator' } as const;
+import { ROLE_LABEL } from '../lib/labels.ts';
 
 /** Signed-in frame: header with navigation, then the page. */
 export function AppLayout() {
@@ -23,9 +22,13 @@ export function AppLayout() {
           StreamHub
         </NavLink>
         <nav aria-label="Main">
-          <NavLink to="/" end>
-            My courses
-          </NavLink>
+          {can('course:read') ? (
+            <NavLink to="/" end>
+              {can('course:manage') ? 'Courses' : 'My courses'}
+            </NavLink>
+          ) : null}
+          {can('registration:review') ? <NavLink to="/admin/sign-ups">Sign-ups</NavLink> : null}
+          {can('course:manage') ? <NavLink to="/admin/packs">Packs</NavLink> : null}
           {can('user:manage') ? <NavLink to="/admin/users">People</NavLink> : null}
           <NavLink to="/account">Account</NavLink>
         </nav>
@@ -48,10 +51,10 @@ export function AppLayout() {
 }
 
 /** Frame for signed-out pages (sign-in, invitation, password reset). */
-export function PublicLayout() {
+export function PublicLayout({ wide = false }: { wide?: boolean }) {
   return (
     <div className="public">
-      <main id="main" className="public-card">
+      <main id="main" className={wide ? 'public-card public-card-wide' : 'public-card'}>
         <p className="brand">StreamHub</p>
         <Outlet />
       </main>

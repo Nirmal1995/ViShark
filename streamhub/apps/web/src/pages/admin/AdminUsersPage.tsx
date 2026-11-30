@@ -14,12 +14,7 @@ import {
   useAction,
   useLoad,
 } from '../../components/ui.tsx';
-
-const ROLE_LABEL: Record<Role, string> = {
-  STUDENT: 'Student',
-  TEACHER: 'Teacher',
-  ADMIN: 'Administrator',
-};
+import { ROLE_LABEL } from '../../lib/labels.ts';
 
 export function AdminUsersPage() {
   const [role, setRole] = useState<Role | ''>('');
@@ -63,6 +58,7 @@ export function AdminUsersPage() {
           <option value="">Everyone</option>
           <option value="STUDENT">Students</option>
           <option value="TEACHER">Teachers</option>
+          <option value="SUPERVISOR">Supervisors</option>
           <option value="ADMIN">Administrators</option>
         </Select>
         <Select
@@ -76,6 +72,7 @@ export function AdminUsersPage() {
           <option value="">Any</option>
           <option value="ACTIVE">Active</option>
           <option value="INVITED">Invited</option>
+          <option value="PENDING">Waiting for review</option>
           <option value="DEACTIVATED">Deactivated</option>
         </Select>
         <button type="submit">Search</button>
@@ -173,6 +170,12 @@ function UserRow({ user, onChanged }: { user: AdminUserDto; onChanged: () => voi
         {user.displayName}
         <br />
         <small>{user.email}</small>
+        {user.contactEmail ? (
+          <>
+            <br />
+            <small>Emails go to {user.contactEmail}</small>
+          </>
+        ) : null}
         {error ? <ErrorNotice error={error} /> : null}
       </td>
       <td>
@@ -196,6 +199,7 @@ function UserRow({ user, onChanged }: { user: AdminUserDto; onChanged: () => voi
       <td>
         {user.status === 'ACTIVE' ? <Badge tone="ok">Active</Badge> : null}
         {user.status === 'INVITED' ? <Badge tone="warn">Invited</Badge> : null}
+        {user.status === 'PENDING' ? <Badge tone="warn">Waiting for review</Badge> : null}
         {user.status === 'DEACTIVATED' ? <Badge tone="muted">Deactivated</Badge> : null}
         {user.mfaEnabled ? <Badge>2-step</Badge> : null}
       </td>
@@ -229,6 +233,7 @@ function InviteForm({ onInvited }: { onInvited: () => void }) {
   const [email, setEmail] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [role, setRole] = useState<Role>('STUDENT');
+  const [contactEmail, setContactEmail] = useState('');
   const [invited, setInvited] = useState<string | null>(null);
   const { busy, error, run } = useAction();
 
@@ -236,11 +241,17 @@ function InviteForm({ onInvited }: { onInvited: () => void }) {
     event.preventDefault();
     setInvited(null);
     const created = await run(() =>
-      adminUsers.invite({ email: email.trim(), displayName: displayName.trim(), role }),
+      adminUsers.invite({
+        email: email.trim(),
+        displayName: displayName.trim(),
+        role,
+        ...(contactEmail.trim() ? { contactEmail: contactEmail.trim() } : {}),
+      }),
     );
     if (created) {
-      setInvited(created.email);
+      setInvited(created.contactEmail ?? created.email);
       setEmail('');
+      setContactEmail('');
       setDisplayName('');
       onInvited();
     }
@@ -269,11 +280,23 @@ function InviteForm({ onInvited }: { onInvited: () => void }) {
           onChange={(e) => setEmail(e.target.value)}
         />
         <Select label="Role" value={role} onChange={(e) => setRole(e.target.value as Role)}>
-          <option value="STUDENT">Student</option>
-          <option value="TEACHER">Teacher</option>
-          <option value="ADMIN">Administrator</option>
+          {(Object.keys(ROLE_LABEL) as Role[]).map((r) => (
+            <option key={r} value={r}>
+              {ROLE_LABEL[r]}
+            </option>
+          ))}
         </Select>
       </div>
+      {role !== 'STUDENT' ? (
+        <Field
+          label="Personal email for the invitation (optional)"
+          type="email"
+          autoComplete="off"
+          hint="Staff sign in with their school address. Until that mailbox exists, send the link to a personal one."
+          value={contactEmail}
+          onChange={(e) => setContactEmail(e.target.value)}
+        />
+      ) : null}
       <button type="submit" disabled={busy || !email.trim() || !displayName.trim()}>
         {busy ? 'Sending…' : 'Send invitation'}
       </button>

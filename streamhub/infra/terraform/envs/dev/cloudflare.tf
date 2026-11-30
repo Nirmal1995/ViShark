@@ -42,7 +42,8 @@ locals {
     app = {
       name = "streamhub-app"
       routes = {
-        "app.${var.domain}" = "http://api:4000"
+        "app.${var.domain}"     = "http://api:4000"
+        "grafana.${var.domain}" = "http://grafana:3000"
       }
     }
     wordpress = {
@@ -110,6 +111,7 @@ locals {
     wp_admin = { name = "WordPress admin", domain = "${var.domain}/wp-admin" }
     wp_login = { name = "WordPress login", domain = "${var.domain}/wp-login.php" }
     api_docs = { name = "StreamHub API docs", domain = "app.${var.domain}/api/docs" }
+    grafana  = { name = "Grafana", domain = "grafana.${var.domain}" }
   } : {}
 }
 
