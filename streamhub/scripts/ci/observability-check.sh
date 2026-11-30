@@ -32,6 +32,16 @@ for path in sorted(pathlib.Path(sys.argv[1]).glob('*.json')):
 PY
 
 info "dev compose file (all profiles)"
-API_IMAGE=check PRIVATE_IP=127.0.0.1 docker compose -f deploy/dev/compose.yaml \
-  --profile tunnel --profile observability config --quiet --no-env-resolution
+# The server's runtime files live in /etc/streamhub (written by the deploy
+# hook). Check a copy of the Compose file pointed at empty stand-ins, so
+# Compose validates everything without touching /etc.
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+sed "s#/etc/streamhub/#$work/etc/#g" deploy/dev/compose.yaml > "$work/compose.yaml"
+mkdir -p "$work/etc"
+grep -o "$work/etc/[A-Za-z0-9._-]*" "$work/compose.yaml" | sort -u | while read -r file; do
+  touch "$file"
+done
+API_IMAGE=check PRIVATE_IP=127.0.0.1 docker compose -f "$work/compose.yaml" \
+  --project-directory deploy/dev --profile tunnel --profile observability config --quiet
 ok "observability config checks passed"
