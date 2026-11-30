@@ -17,6 +17,7 @@ import {
   useLoad,
 } from '../components/ui.tsx';
 import { CourseAdminPanel } from './admin/CourseAdminPanel.tsx';
+import { CourseAssignments } from './CourseAssignments.tsx';
 import { LEVEL_LABEL } from './CoursesPage.tsx';
 import { NotFoundPage } from './NotFoundPage.tsx';
 import { RosterPanel } from './RosterPanel.tsx';
@@ -73,6 +74,8 @@ export function CoursePage() {
       {manages && course.status === 'ACTIVE' ? (
         <AddLessonForm courseId={course.id} onAdded={reload} />
       ) : null}
+
+      <CourseAssignments courseId={course.id} manages={manages} />
 
       {manages ? <RosterPanel courseId={course.id} canEnrol={can('course:manage')} /> : null}
       {can('course:manage') ? <CourseAdminPanel course={course} onChanged={reload} /> : null}

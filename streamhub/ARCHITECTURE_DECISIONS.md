@@ -469,3 +469,16 @@ Status: Accepted (Phase 7a)
   - Enrolled students see their teachers' school addresses on the course page.
   - Abuse controls on the public forms: the existing per-IP limits, email verification, human review, no account enumeration, and an optional Cloudflare Turnstile check (off until keys are configured; the page CSP allows Cloudflare only then). One pending application per address.
 - Consequences: a supervisor can enrol a student only in what the student asked for; other enrolments stay with admins. Sign-up emails need a working mail path (SES out of the sandbox) before real people can use it. The review queue is a new place where personal data accumulates; rejected requests keep name and address, which a retention rule should limit later.
+
+## ADR-054: Assignments, submissions and grading
+
+- Status: accepted (2026-11-30)
+- Context: Phase 7b. Teachers set work per course with a due date and a maximum mark; students hand in files; teachers grade with a mark and feedback. Files are untrusted uploads from students.
+- Decision:
+  - An assignment belongs to a course and is `DRAFT`, `PUBLISHED` or `CLOSED`. Drafts are invisible to students. The first publish emails the enrolled students once. Closing stops new work; a draft cannot return once work was handed in, and only drafts can be deleted.
+  - One submission per student and assignment. Students may replace it until it is graded; late work is accepted and flagged (submitted after the due date). The teacher sees every enrolled student as missing, handed in, late or graded.
+  - Grades (mark up to the maximum, feedback) are released when saved, and the student is emailed that a grade is ready. The email does not contain the mark.
+  - Files (teacher attachments and student work) go straight from the browser to the uploads bucket under `coursework/` with a pre-signed single PUT that signs Content-Type and Content-Length, so storage refuses any other type or size. Allowed: PDF, Word, PowerPoint, Excel, plain text, PNG, JPEG, ZIP; 25 MB each, five per submission. When a file is attached, the API checks that it exists, has exactly the declared size and starts with the declared type's signature; a file that fails is deleted. Unattached upload records expire after a day.
+  - Downloads use five-minute pre-signed links that force `Content-Disposition: attachment` and `application/octet-stream`, so nothing uploaded is ever rendered from the bucket's origin. Students get their own files and their courses' attachments; teachers and admins get everything in courses they manage; everyone else gets 404.
+  - Access is decided from the course on every request: its teachers and admins manage, enrolled students take part, supervisors and other users have no access. The dev server's role gains read and write on `coursework/*` only.
+- Consequences: there is no antivirus scan yet; the type check and forced download limit the risk, and a scan (for example on upload with a Lambda) is a later step. Orphaned objects (an upload URL used but never attached) stay in the bucket until a cleanup job exists. Marks are released immediately; a "release later" step can be added if teachers want to grade a whole class first.

@@ -2,6 +2,15 @@ import type {
   AdminUserDto,
   AdminVideoDto,
   ApproveRegistrationBody,
+  AssignmentDto,
+  CreateAssignmentBody,
+  DownloadDto,
+  FileUploadDto,
+  GradeBody,
+  StartFileUploadBody,
+  SubmissionDto,
+  SubmissionRowDto,
+  UpdateAssignmentBody,
   CompleteUploadBody,
   CreatePackBody,
   CourseDetailDto,
@@ -207,4 +216,30 @@ export const packs = {
   create: (body: CreatePackBody) => request<PackDto>('/admin/packs', { method: 'POST', body }),
   update: (id: string, body: UpdatePackBody) =>
     request<PackDto>(`/admin/packs/${id}`, { method: 'PATCH', body }),
+};
+
+// Coursework (ADR-054) ----------------------------------------------------------
+
+export const coursework = {
+  list: (courseId: string) => request<AssignmentDto[]>(`/courses/${courseId}/assignments`),
+  create: (
+    courseId: string,
+    body: Omit<CreateAssignmentBody, 'instructions' | 'maxMark'> &
+      Partial<Pick<CreateAssignmentBody, 'instructions' | 'maxMark'>>,
+  ) => request<AssignmentDto>(`/courses/${courseId}/assignments`, { method: 'POST', body }),
+  get: (id: string) => request<AssignmentDto>(`/assignments/${id}`),
+  update: (id: string, body: UpdateAssignmentBody) =>
+    request<AssignmentDto>(`/assignments/${id}`, { method: 'PATCH', body }),
+  remove: (id: string) => request<void>(`/assignments/${id}`, { method: 'DELETE' }),
+  startUpload: (id: string, body: StartFileUploadBody) =>
+    request<FileUploadDto>(`/assignments/${id}/files`, { method: 'POST', body }),
+  submit: (id: string, fileIds: string[], comment: string) =>
+    request<SubmissionDto>(`/assignments/${id}/submission`, {
+      method: 'PUT',
+      body: { fileIds, comment },
+    }),
+  submissions: (id: string) => request<SubmissionRowDto[]>(`/assignments/${id}/submissions`),
+  grade: (submissionId: string, body: GradeBody) =>
+    request<SubmissionDto>(`/submissions/${submissionId}/grade`, { method: 'PUT', body }),
+  download: (fileId: string) => request<DownloadDto>(`/coursework-files/${fileId}/download`),
 };

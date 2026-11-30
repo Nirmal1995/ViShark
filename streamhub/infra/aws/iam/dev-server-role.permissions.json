@@ -57,6 +57,12 @@
       "Resource": "arn:aws:s3:::streamhub-dev-uploads-<ACCOUNT_ID>/videos/*"
     },
     {
+      "Sid": "CourseworkFilesOnly",
+      "Effect": "Allow",
+      "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
+      "Resource": "arn:aws:s3:::streamhub-dev-uploads-<ACCOUNT_ID>/coursework/*"
+    },
+    {
       "Sid": "ReadMediaForPlayback",
       "Effect": "Allow",
       "Action": "s3:GetObject",
