@@ -6,7 +6,7 @@ export function NotFoundPage() {
       <h1>Not found</h1>
       <p>This page does not exist, or it is not part of your courses.</p>
       <p>
-        <Link to="/">Back to my courses</Link>
+        <Link to="/">Back to home</Link>
       </p>
     </section>
   );

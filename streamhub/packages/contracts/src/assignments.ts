@@ -130,6 +130,25 @@ export const submissionRowDtoSchema = z.object({
   submission: submissionDtoSchema.nullable(),
 });
 
+/** The home page's week (ADR-055): assignments due in a window, across the viewer's courses. */
+export const agendaQuerySchema = z.strictObject({
+  from: z.iso.datetime({ offset: true }),
+  to: z.iso.datetime({ offset: true }),
+});
+
+export const agendaItemDtoSchema = z.object({
+  assignmentId: objectIdSchema,
+  courseId: objectIdSchema,
+  courseTitle: z.string(),
+  title: z.string(),
+  dueAt: z.string(),
+  status: z.enum(ASSIGNMENT_STATUSES),
+  /** Students: where their own work stands. Null for the course's teachers. */
+  state: z.enum(SUBMISSION_STATES).nullable(),
+  /** Teachers: work handed in and not yet graded. Null for students. */
+  toGrade: z.number().nullable(),
+});
+
 export const downloadDtoSchema = z.object({ url: z.string(), expiresAt: z.string() });
 
 export type CreateAssignmentBody = z.infer<typeof createAssignmentBodySchema>;
@@ -143,3 +162,5 @@ export type SubmissionDto = z.infer<typeof submissionDtoSchema>;
 export type AssignmentDto = z.infer<typeof assignmentDtoSchema>;
 export type SubmissionRowDto = z.infer<typeof submissionRowDtoSchema>;
 export type DownloadDto = z.infer<typeof downloadDtoSchema>;
+export type AgendaQuery = z.infer<typeof agendaQuerySchema>;
+export type AgendaItemDto = z.infer<typeof agendaItemDtoSchema>;

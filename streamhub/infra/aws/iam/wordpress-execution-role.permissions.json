@@ -2,6 +2,22 @@
   "Version": "2012-10-17",
   "Statement": [
     {
+      "Sid": "EcrLogin",
+      "Effect": "Allow",
+      "Action": "ecr:GetAuthorizationToken",
+      "Resource": "*"
+    },
+    {
+      "Sid": "PullWordPressImageOnly",
+      "Effect": "Allow",
+      "Action": [
+        "ecr:BatchGetImage",
+        "ecr:GetDownloadUrlForLayer",
+        "ecr:BatchCheckLayerAvailability"
+      ],
+      "Resource": "arn:aws:ecr:eu-west-1:<ACCOUNT_ID>:repository/streamhub-wordpress"
+    },
+    {
       "Sid": "WriteWordPressLogs",
       "Effect": "Allow",
       "Action": ["logs:CreateLogStream", "logs:PutLogEvents"],
@@ -13,7 +29,10 @@
       "Action": "ssm:GetParameters",
       "Resource": [
         "arn:aws:ssm:eu-west-1:<ACCOUNT_ID>:parameter/streamhub/dev/wordpress/DB_PASSWORD",
-        "arn:aws:ssm:eu-west-1:<ACCOUNT_ID>:parameter/streamhub/dev/wordpress/TUNNEL_TOKEN"
+        "arn:aws:ssm:eu-west-1:<ACCOUNT_ID>:parameter/streamhub/dev/wordpress/TUNNEL_TOKEN",
+        "arn:aws:ssm:eu-west-1:<ACCOUNT_ID>:parameter/streamhub/dev/wordpress/ADMIN_PASSWORD",
+        "arn:aws:ssm:eu-west-1:<ACCOUNT_ID>:parameter/streamhub/dev/wordpress/ADMIN_EMAIL",
+        "arn:aws:ssm:eu-west-1:<ACCOUNT_ID>:parameter/streamhub/dev/wordpress/AUTH_SALT"
       ]
     }
   ]

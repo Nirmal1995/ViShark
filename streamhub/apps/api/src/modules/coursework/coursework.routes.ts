@@ -1,4 +1,5 @@
 import {
+  agendaQuerySchema,
   createAssignmentBodySchema,
   gradeBodySchema,
   idParamsSchema,
@@ -6,6 +7,7 @@ import {
   startFileUploadBodySchema,
   submitBodySchema,
   updateAssignmentBodySchema,
+  type AgendaQuery,
   type CreateAssignmentBody,
   type GradeBody,
   type StartFileUploadBody,
@@ -32,6 +34,17 @@ export function courseworkRouter(coursework: CourseworkService): Router {
   const router = Router();
   const member = [requireAuth, requirePermission('course:read')];
   const noStore = { 'Cache-Control': 'no-store' };
+
+  router.get(
+    '/users/me/agenda',
+    ...member,
+    validate({ query: agendaQuerySchema }),
+    async (req, res) => {
+      const { query } = res.locals.validated as { query: AgendaQuery };
+      const items = await coursework.agenda(req.user!, new Date(query.from), new Date(query.to));
+      res.set(noStore).json(ok(items));
+    },
+  );
 
   router.get(
     '/courses/:courseId/assignments',

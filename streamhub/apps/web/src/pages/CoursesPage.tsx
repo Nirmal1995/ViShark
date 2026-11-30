@@ -1,11 +1,10 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
 import { courses } from '../api/endpoints.ts';
-import type { CourseDto } from '../api/types.ts';
 import { useAuth } from '../auth/AuthContext.tsx';
+import { CourseCover } from '../components/CourseCover.tsx';
 import {
-  Badge,
   ErrorNotice,
   Field,
   Loading,
@@ -55,35 +54,15 @@ export function CoursesPage() {
         </p>
       ) : null}
       {data && data.items.length > 0 ? (
-        <ul className="course-grid">
+        <ul className="cover-grid">
           {data.items.map((course) => (
             <li key={course.id}>
-              <CourseCard course={course} />
+              <CourseCover course={course} />
             </li>
           ))}
         </ul>
       ) : null}
     </section>
-  );
-}
-
-function CourseCard({ course }: { course: CourseDto }) {
-  return (
-    <Link to={`/courses/${course.id}`} className="course-card">
-      <span className="course-meta">
-        {course.subject?.name ?? 'Course'}
-        {course.level ? ` · ${LEVEL_LABEL[course.level]}` : ''}
-      </span>
-      <strong>{course.title}</strong>
-      <span className="course-foot">
-        {course.lessonCount} {course.lessonCount === 1 ? 'lesson' : 'lessons'}
-        {course.teachers.length > 0
-          ? ` · ${course.teachers.map((t) => t.displayName).join(', ')}`
-          : ''}
-      </span>
-      {course.access === 'TEACHER' ? <Badge>You teach this</Badge> : null}
-      {course.status === 'ARCHIVED' ? <Badge tone="muted">Archived</Badge> : null}
-    </Link>
   );
 }
 

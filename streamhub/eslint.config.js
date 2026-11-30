@@ -45,6 +45,12 @@ export default tseslint.config(
     ...tseslint.configs.disableTypeChecked,
   },
   {
+    // The WordPress theme's editor script runs in the browser, on
+    // WordPress's globals (ADR-056).
+    files: ['wordpress/**/*.js'],
+    languageOptions: { globals: { ...globals.browser } },
+  },
+  {
     // The web app runs in the browser; the hooks rules catch stale closures
     // and hooks called conditionally.
     files: ['apps/web/**/*.{ts,tsx}'],

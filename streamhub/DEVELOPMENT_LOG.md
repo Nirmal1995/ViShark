@@ -675,3 +675,44 @@ The platform takes sign-ups end to end; the dev server is monitored from inside 
 ### Outcome
 
 Teachers can set, collect and grade work; students hand in and see their marks. Not yet: an antivirus scan and a cleanup job for orphaned uploads.
+
+## Front end: the copybook look and "This week" (2026-11-30)
+
+### Completed
+
+- New visual language across the app (ADR-055): tokens, self-hosted fonts, copybook covers for courses, ruled paper and red-pen marks for coursework, highlighter for navigation and focus, sign-in pages on a copybook page.
+- Home page "This week": the week's assignments by day, carry on watching, subjects; previous and next week.
+- API: `GET /users/me/agenda` for the week strip, with an integration test (students, teachers, drafts, outsiders, window limit).
+- Checked in a real browser at desktop and phone sizes for students, teachers and admins; the sign-up and coursework browser runs pass on the new design.
+
+### Errors encountered
+
+1. A supertest request built before an awaited upload lost its server; the test now uploads first, then sends.
+2. Tabular figures made dates look like code; they are now only on tables and marks.
+
+### Outcome
+
+The app has a distinct, readable look built around how students already organise school work. Next: the public site on the main domain.
+
+## Public site: WordPress as an image (2026-11-30)
+
+### Completed
+
+- `streamhub/wordpress/`: image on the official WordPress 7.1.5 (PHP 8.3, Apache) with WP-CLI 2.12.0 (SHA-512 checked), `wp-config.php` from the environment, Apache rules, and a first-start entrypoint (ADR-056).
+- Block theme `streamhub-copybook`: the app's copybook look, a ruled hero page with a pile of course covers, this year's courses and packs live from the app's catalogue (cached, with a last-good fallback), how it works, teaching, questions.
+- Must-use hardening plugin: no XML-RPC, application passwords, version, emoji or user enumeration (author links, REST users, oEmbed, sitemap); one login error message; a content security policy.
+- Terraform: ECR repository, uploads access point, administrator password, salt secret and deploy settings in SSM, Cloudflare firewall and cache rules; the task definition handed over to the deploy workflow (`removed`, `ignore_changes`).
+- CI: an ARM64 job that builds, scans and smoke tests the image against MySQL; the deploy job pushes it, registers a revision and waits for a healthy rollout.
+- Tested locally on WordPress 7.1.5 (SQLite drop-in, PHP's server): install steps, the theme at desktop and phone sizes, the Site Editor (no invalid blocks), the catalogue from the real API and from a stub, the app down, a bad answer, and the hardening rules.
+
+### Errors encountered
+
+1. WP-CLI's `--prompt` echoes the full command, password included, to standard output. The entrypoint now lets WP-CLI make up a throwaway password and sets the real one inside PHP from the environment.
+2. The stock image declares `/var/www/html` as a volume, so files added there during the build are not reliable; the site moved to `/srv/wordpress`.
+3. WordPress's default font sizes overrode the theme's (same names); turned the defaults off in `theme.json`.
+4. Covers overflowed into the grid gap without `box-sizing: border-box`.
+5. Trivy's config scan flagged the image for running as root (DS-0002). The container now runs as `www-data` with Apache on 8080, and the tunnel route moved to 8080.
+
+### Outcome
+
+The public site is code: reviewed, scanned, tested and deployed like the app. To go live: the Cloudflare token needs two more permissions, Terraform applies, then the deploy runs.

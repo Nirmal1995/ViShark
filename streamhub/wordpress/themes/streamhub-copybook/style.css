@@ -1,0 +1,13 @@
+/*
+Theme Name: StreamHub Copybook
+Description: The public StreamHub site in the app's copybook look (ADR-055, ADR-056): ruled paper, biro blue, and the live course list as copybook covers.
+Version: 1.0.0
+Requires at least: 7.0
+Requires PHP: 8.3
+Author: StreamHub
+License: GPL-2.0-or-later
+License URI: https://www.gnu.org/licenses/gpl-2.0.html
+Text Domain: streamhub-copybook
+*/
+
+/* Styles live in theme.json and assets/css/site.css. */

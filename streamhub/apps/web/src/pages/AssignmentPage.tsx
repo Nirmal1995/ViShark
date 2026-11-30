@@ -55,7 +55,7 @@ export function AssignmentPage() {
         </div>
         {data.canManage || data.status === 'CLOSED' ? <StatusBadge status={data.status} /> : null}
       </div>
-      {data.instructions ? <p className="pre lead">{data.instructions}</p> : null}
+      {data.instructions ? <p className="pre lead ruled">{data.instructions}</p> : null}
       {data.attachments.length > 0 ? (
         <>
           <h2>Files from your teacher</h2>
@@ -214,12 +214,11 @@ function SubmissionSummary({
       {submission.comment ? <p className="pre">Your note: {submission.comment}</p> : null}
       {submission.gradedAt ? (
         <div className="grade">
-          <p>
-            <strong>
-              Mark: {submission.mark} / {maxMark}
-            </strong>
+          <p className="mark" aria-label={`Mark: ${submission.mark} out of ${maxMark}`}>
+            {submission.mark}
+            <small>/{maxMark}</small>
           </p>
-          {submission.feedback ? <p className="pre">{submission.feedback}</p> : null}
+          {submission.feedback ? <p className="pre feedback ruled">{submission.feedback}</p> : null}
         </div>
       ) : null}
     </div>

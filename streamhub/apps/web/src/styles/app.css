@@ -1,32 +1,50 @@
 /*
- * Basic visuals for the functional first version (the visual design comes
- * later). Plain CSS, no framework: a few tokens, readable type, real focus
- * states, and layouts that work on a phone.
+ * StreamHub's look (ADR-055): the Irish school copybook. Cool white paper,
+ * blue-black ink, biro blue for actions, red pen only for marks and
+ * problems, a highlighter for "you are here" and keyboard focus. Courses
+ * are copybook covers: the one bold element; everything else stays quiet.
+ * Plain CSS, no framework. Fonts are self-hosted (the page CSP allows
+ * fonts from this origin only).
  */
 :root {
-  --ink: #1d232b;
-  --ink-soft: #55606d;
-  --paper: #fbfaf7;
-  --panel: #ffffff;
-  --line: #dedad2;
-  --accent: #1f5f5b;
-  --accent-ink: #ffffff;
-  --ok: #2f6b3a;
-  --warn: #8a5a00;
-  --danger: #a3302a;
+  --paper: #f7f9fc;
+  --sheet: #ffffff;
+  --ink: #1c2b45;
+  --ink-soft: #56657e;
+  --line: #dce3ee;
+  --feint: #d5e1f1;
+  --biro: #2152a3;
+  --biro-deep: #183e7c;
+  --biro-wash: #e9f0fa;
+  --redpen: #c8362d;
+  --redpen-wash: #fbeceb;
+  --highlighter: #f5d547;
+  --ok: #2e7d5b;
+  --ok-wash: #e4f2ea;
+  --warn: #8a5300;
+  --warn-wash: #fcf0d8;
   --radius: 6px;
   --space: 1rem;
+  /* Kept for older rules: the accent is the biro. */
+  --accent: var(--biro);
+  --accent-ink: #ffffff;
+  --panel: var(--sheet);
+  --danger: var(--redpen);
+
+  --font: 'Atkinson Hyperlegible Next Variable', 'Atkinson Hyperlegible', system-ui, sans-serif;
+  --hand: 'Kalam', 'Segoe Print', 'Bradley Hand', cursive;
+
   color-scheme: light;
-  font-family:
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    Roboto,
-    sans-serif;
+  font-family: var(--font);
   font-size: 16px;
-  line-height: 1.5;
+  line-height: 1.55;
   color: var(--ink);
   background: var(--paper);
+}
+table,
+.mark,
+.progress {
+  font-variant-numeric: tabular-nums;
 }
 
 *,
@@ -34,23 +52,25 @@
 *::after {
   box-sizing: border-box;
 }
-
 body {
   margin: 0;
 }
 
+/* Type: a major-third scale (1.25) on a 16px base. */
 h1,
 h2,
 h3 {
-  line-height: 1.25;
+  line-height: 1.2;
   margin: 0 0 0.5em;
+  font-weight: 760;
+  letter-spacing: -0.01em;
 }
 h1 {
-  font-size: 1.75rem;
+  font-size: 1.953rem;
 }
 h2 {
   font-size: 1.25rem;
-  margin-top: 1.5em;
+  margin-top: 2rem;
 }
 h3 {
   font-size: 1.05rem;
@@ -59,7 +79,11 @@ p {
   margin: 0 0 var(--space);
 }
 a {
-  color: var(--accent);
+  color: var(--biro);
+  text-underline-offset: 0.18em;
+}
+a:hover {
+  color: var(--biro-deep);
 }
 small,
 .hint {
@@ -70,9 +94,12 @@ code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
+/* Keyboard focus: a highlighter stroke, visible on every background. */
 :focus-visible {
-  outline: 3px solid #e0a526;
+  outline: 3px solid var(--highlighter);
   outline-offset: 2px;
+  box-shadow: 0 0 0 5px var(--ink);
+  border-radius: 2px;
 }
 
 .skip-link {
@@ -82,8 +109,9 @@ code {
 .skip-link:focus {
   left: 1rem;
   top: 0.5rem;
-  background: var(--panel);
+  background: var(--sheet);
   padding: 0.5rem;
+  z-index: 10;
 }
 .visually-hidden {
   position: absolute;
@@ -99,31 +127,42 @@ code {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.75rem 1.5rem;
-  padding: 0.75rem 1.5rem;
-  background: var(--panel);
+  gap: 0.5rem 2rem;
+  padding: 0.7rem 1.5rem;
+  background: var(--sheet);
   border-bottom: 1px solid var(--line);
 }
 .brand {
-  font-weight: 700;
-  letter-spacing: 0.02em;
+  font-weight: 800;
+  font-size: 1.15rem;
+  letter-spacing: -0.02em;
   text-decoration: none;
   color: var(--ink);
 }
 .topbar nav {
   display: flex;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
   flex: 1;
 }
 .topbar nav a {
   text-decoration: none;
   color: var(--ink-soft);
-  padding: 0.25rem 0;
-  border-bottom: 2px solid transparent;
+  font-weight: 600;
+  padding: 0.15rem 0.1rem;
 }
+.topbar nav a:hover {
+  color: var(--ink);
+}
+/* "You are here": highlighted, the way a student marks a page. */
 .topbar nav a.active {
   color: var(--ink);
-  border-bottom-color: var(--accent);
+  background: linear-gradient(
+    transparent 58%,
+    var(--highlighter) 58%,
+    var(--highlighter) 92%,
+    transparent 92%
+  );
 }
 .who {
   display: flex;
@@ -131,88 +170,141 @@ code {
   align-items: center;
   font-size: 0.9rem;
 }
-.page {
-  max-width: 64rem;
-  margin: 0 auto;
-  padding: 1.5rem;
+.who small {
+  margin-left: 0.25rem;
 }
+.page {
+  max-width: 70rem;
+  margin: 0 auto;
+  padding: 2rem 1.5rem 3rem;
+}
+
+/* Signed-out pages sit on a copybook page: feint rules and a red margin. */
 .public {
   min-height: 100vh;
   display: grid;
   place-items: center;
-  padding: 1rem;
+  padding: 1.5rem 1rem;
+  background-color: var(--paper);
+  background-image:
+    linear-gradient(
+      90deg,
+      transparent 4.5rem,
+      var(--redpen) 4.5rem,
+      var(--redpen) calc(4.5rem + 2px),
+      transparent calc(4.5rem + 2px)
+    ),
+    repeating-linear-gradient(
+      transparent 0,
+      transparent calc(2rem - 1px),
+      var(--feint) calc(2rem - 1px),
+      var(--feint) 2rem
+    );
 }
 .public-card {
-  width: min(26rem, 100%);
-  background: var(--panel);
+  width: min(27rem, 100%);
+  background: var(--sheet);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: 10px;
   padding: 2rem;
 }
 .public-card .brand {
-  margin-bottom: 1.5rem;
+  display: block;
+  margin-bottom: 1.25rem;
+}
+.public-card-wide {
+  width: min(42rem, 100%);
 }
 
 /* Forms */
 .field {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: 0.3rem;
   margin-bottom: var(--space);
 }
 label {
-  font-weight: 600;
+  font-weight: 650;
   font-size: 0.9rem;
 }
 input,
 select,
 textarea {
   font: inherit;
-  padding: 0.5rem 0.6rem;
-  border: 1px solid #b9b3a8;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid #b7c3d6;
   border-radius: var(--radius);
-  background: #fff;
+  background: var(--sheet);
   color: var(--ink);
   max-width: 100%;
+}
+input:hover,
+select:hover,
+textarea:hover {
+  border-color: var(--ink-soft);
 }
 textarea {
   resize: vertical;
 }
+input[type='file'] {
+  padding: 0.4rem;
+}
 button,
 .button {
   font: inherit;
-  font-weight: 600;
+  font-weight: 650;
   display: inline-block;
-  padding: 0.5rem 1rem;
+  padding: 0.55rem 1.05rem;
   border-radius: var(--radius);
-  border: 1px solid var(--accent);
-  background: var(--accent);
-  color: var(--accent-ink);
+  border: 1px solid var(--biro);
+  background: var(--biro);
+  color: #ffffff;
   cursor: pointer;
   text-decoration: none;
 }
+button:hover:not(:disabled) {
+  background: var(--biro-deep);
+  border-color: var(--biro-deep);
+}
 button:disabled {
-  opacity: 0.55;
+  opacity: 0.5;
   cursor: not-allowed;
 }
 button.secondary {
-  background: transparent;
-  color: var(--accent);
+  background: var(--sheet);
+  color: var(--biro);
+}
+button.secondary:hover:not(:disabled) {
+  background: var(--biro-wash);
+  color: var(--biro-deep);
 }
 button.link {
   background: none;
   border: none;
   padding: 0;
-  color: var(--accent);
+  color: var(--biro);
   text-decoration: underline;
+  text-underline-offset: 0.18em;
   font-weight: 400;
 }
+button.link:hover:not(:disabled) {
+  background: none;
+  color: var(--biro-deep);
+}
 button.link.danger {
-  color: var(--danger);
+  color: var(--redpen);
+}
+button.danger:not(.link) {
+  background: var(--redpen);
+  border-color: var(--redpen);
+}
+button.danger:not(.link):hover:not(:disabled) {
+  background: #a62a22;
+  border-color: #a62a22;
 }
 button.icon {
   padding: 0.25rem 0.55rem;
-  background: transparent;
+  background: var(--sheet);
   color: var(--ink);
   border-color: var(--line);
 }
@@ -254,15 +346,15 @@ button.icon {
 
 /* Feedback */
 .notice {
-  padding: 0.6rem 0.8rem;
+  padding: 0.65rem 0.85rem;
   border-radius: var(--radius);
-  background: #eaf3ee;
-  border: 1px solid #bcd7c4;
+  background: var(--ok-wash);
+  border: 1px solid #b9dcc8;
 }
 .notice-error {
-  background: #fbeceb;
-  border-color: #e4b5b1;
-  color: #6e1f1b;
+  background: var(--redpen-wash);
+  border-color: #eab4af;
+  color: #7a1f19;
 }
 .loading,
 .empty {
@@ -270,34 +362,35 @@ button.icon {
 }
 .badge {
   display: inline-block;
-  font-size: 0.75rem;
-  font-weight: 600;
-  padding: 0.1rem 0.45rem;
+  font-size: 0.78rem;
+  font-weight: 650;
+  padding: 0.1rem 0.5rem;
   border-radius: 999px;
-  background: #e8eef0;
-  color: #2d4a55;
+  background: var(--biro-wash);
+  color: var(--biro-deep);
   margin-left: 0.35rem;
   vertical-align: middle;
+  white-space: nowrap;
 }
 .badge-ok {
-  background: #e3f0e5;
+  background: var(--ok-wash);
   color: var(--ok);
 }
 .badge-warn {
-  background: #fbefd8;
+  background: var(--warn-wash);
   color: var(--warn);
 }
 .badge-muted {
-  background: #ecebe8;
+  background: #edf0f4;
   color: var(--ink-soft);
 }
 
-/* Panels */
+/* Panels: plain sheets, no shadows. */
 .panel {
-  background: var(--panel);
+  background: var(--sheet);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 1.25rem;
+  border-radius: 8px;
+  padding: 1.25rem 1.35rem;
   margin: 1.5rem 0;
 }
 .panel > summary {
@@ -314,7 +407,24 @@ button.icon {
   padding-top: 1.25rem;
 }
 
-/* Courses */
+/*
+ * Ruled paper: the teacher's instructions and feedback are written on a
+ * copybook page, feint lines on the text's line height, red margin left.
+ */
+.ruled {
+  --rule: 1.7rem;
+  line-height: var(--rule);
+  padding: 0 0.75rem 0 1rem;
+  border-left: 2px solid var(--redpen);
+  background-image: repeating-linear-gradient(
+    transparent 0,
+    transparent calc(var(--rule) - 1px),
+    var(--feint) calc(var(--rule) - 1px),
+    var(--feint) var(--rule)
+  );
+}
+
+/* Headings and lists of courses */
 .page-head {
   display: flex;
   flex-wrap: wrap;
@@ -326,8 +436,8 @@ button.icon {
   display: inline-flex;
 }
 .segmented button {
-  background: transparent;
-  color: var(--accent);
+  background: var(--sheet);
+  color: var(--biro);
   border-radius: 0;
 }
 .segmented button:first-child {
@@ -337,45 +447,90 @@ button.icon {
   border-radius: 0 var(--radius) var(--radius) 0;
 }
 .segmented button[aria-pressed='true'] {
-  background: var(--accent);
-  color: var(--accent-ink);
-}
-.course-grid {
-  list-style: none;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
-  gap: 1rem;
-}
-.course-card {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  height: 100%;
-  padding: 1.1rem;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-left: 4px solid var(--accent);
-  border-radius: var(--radius);
-  color: var(--ink);
-  text-decoration: none;
-}
-.course-card:hover strong {
-  text-decoration: underline;
-}
-.course-card .badge {
-  margin-left: 0;
-  align-self: flex-start;
+  background: var(--biro);
+  color: #ffffff;
 }
 .course-meta,
-.course-foot,
 .crumbs {
   color: var(--ink-soft);
-  font-size: 0.875rem;
+  font-size: 0.9rem;
+}
+.crumbs a {
+  color: var(--ink-soft);
 }
 .lead {
   max-width: 44rem;
+  font-size: 1.05rem;
 }
+
+/*
+ * Copybook covers. A solid subject colour, a darker spine, and the white
+ * name label with its three ruled fields, filled in.
+ */
+.cover-grid {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr));
+  gap: 1.25rem;
+}
+.cover {
+  --cover: var(--biro);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 17rem;
+  height: 100%;
+  padding: 1rem 1rem 0.9rem 1.6rem;
+  border-radius: 3px 10px 10px 3px;
+  background: var(--cover);
+  box-shadow: inset 0.6rem 0 0 rgb(0 0 0 / 0.16);
+  color: #ffffff;
+  text-decoration: none;
+  transition: transform 160ms ease;
+}
+.cover:hover {
+  color: #ffffff;
+  transform: translateY(-3px);
+}
+.cover:hover .cover-label strong {
+  text-decoration: underline;
+}
+.cover-top,
+.cover-foot {
+  font-size: 0.85rem;
+  font-weight: 650;
+  min-height: 1.3em;
+}
+.cover-label {
+  display: grid;
+  gap: 0.15rem;
+  background: #ffffff;
+  color: var(--ink);
+  border-radius: 6px;
+  padding: 0.6rem 0.75rem 0.7rem;
+}
+.cover-line {
+  display: grid;
+  grid-template-columns: 4rem 1fr;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.2rem 0;
+  border-bottom: 1px dotted #9aa8bd;
+}
+.cover-key {
+  font-size: 0.75rem;
+  color: var(--ink-soft);
+}
+.cover-value {
+  font-size: 0.95rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+/* Lessons */
 .lessons {
   list-style: none;
   padding: 0;
@@ -384,7 +539,7 @@ button.icon {
 }
 .lesson {
   border-bottom: 1px solid var(--line);
-  padding: 0.75rem 0;
+  padding: 0.8rem 0;
 }
 .lesson-row {
   display: flex;
@@ -395,7 +550,6 @@ button.icon {
 .lesson-no {
   width: 2rem;
   color: var(--ink-soft);
-  font-variant-numeric: tabular-nums;
 }
 .lesson-main {
   flex: 1 1 14rem;
@@ -408,7 +562,7 @@ button.icon {
 .upload {
   margin: 0.75rem 0 0 2.75rem;
   padding: 1rem;
-  background: #f4f2ec;
+  background: var(--biro-wash);
   border-radius: var(--radius);
 }
 .file-pick {
@@ -426,14 +580,13 @@ button.icon {
 .progress progress {
   flex: 1;
   height: 0.75rem;
+  accent-color: var(--biro);
 }
-
-/* Lesson page */
 .player video {
   width: 100%;
   aspect-ratio: 16 / 9;
-  background: #000;
-  border-radius: var(--radius);
+  background: #000000;
+  border-radius: 8px;
 }
 .lesson-nav {
   display: flex;
@@ -448,18 +601,18 @@ table {
   border-collapse: collapse;
   margin-bottom: var(--space);
   font-size: 0.95rem;
+  background: var(--sheet);
 }
 th,
 td {
   text-align: left;
-  padding: 0.55rem 0.5rem;
+  padding: 0.6rem 0.55rem;
   border-bottom: 1px solid var(--line);
   vertical-align: top;
 }
 th {
-  font-size: 0.8rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-size: 0.85rem;
+  font-weight: 650;
   color: var(--ink-soft);
 }
 .row-actions {
@@ -514,33 +667,17 @@ th {
   list-style: none;
 }
 
-@media (max-width: 40rem) {
-  .page {
-    padding: 1rem;
-  }
-  .people th:nth-child(4),
-  .people td:nth-child(4) {
-    display: none;
-  }
-  .upload {
-    margin-left: 0;
-  }
-}
-
 /* Sign-up and review (ADR-053) */
-.public-card-wide {
-  width: min(40rem, 100%);
-}
 .choices {
   border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 0.75rem;
+  border-radius: 8px;
+  padding: 0.75rem 0.9rem;
   margin: 0 0 var(--space);
   display: grid;
-  gap: 0.5rem;
+  gap: 0.55rem;
 }
 .choices legend {
-  font-weight: 600;
+  font-weight: 700;
   padding: 0 0.25rem;
 }
 .choice {
@@ -551,6 +688,7 @@ th {
 }
 .choice input {
   margin-top: 0.3rem;
+  accent-color: var(--biro);
 }
 .choice span {
   display: flex;
@@ -571,14 +709,15 @@ th {
   flex-wrap: wrap;
 }
 .tab {
-  background: transparent;
+  background: var(--sheet);
   color: var(--ink);
   border: 1px solid var(--line);
 }
-.tab.active {
-  background: var(--accent);
-  color: var(--accent-ink);
-  border-color: var(--accent);
+.tab.active,
+.tab.active:hover:not(:disabled) {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #ffffff;
 }
 .review-list {
   list-style: none;
@@ -587,10 +726,10 @@ th {
   gap: 0.75rem;
 }
 .review-item {
-  background: var(--panel);
+  background: var(--sheet);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 1rem;
+  border-radius: 8px;
+  padding: 1rem 1.15rem;
 }
 .review-head {
   display: flex;
@@ -603,21 +742,17 @@ th {
   gap: 0.5rem;
   margin-top: 0.5rem;
 }
-.pre {
-  white-space: pre-wrap;
-}
-.contacts {
-  color: var(--ink-soft);
-}
-button.danger:not(.link) {
-  background: var(--danger);
-  border-color: var(--danger);
-}
 .review-actions .row-actions {
   display: flex;
   flex-direction: row;
   gap: 0.5rem;
   align-items: center;
+}
+.pre {
+  white-space: pre-wrap;
+}
+.contacts {
+  color: var(--ink-soft);
 }
 
 /* Coursework (ADR-054) */
@@ -636,17 +771,283 @@ button.danger:not(.link) {
 }
 .action-bar {
   display: flex;
+  flex-direction: row;
   gap: 0.5rem;
   margin: var(--space) 0;
 }
 .grade {
-  border-top: 1px solid var(--line);
-  margin-top: 0.75rem;
+  margin-top: 1rem;
   padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+.grade .ruled {
+  max-width: 44rem;
+}
+/* The teacher's mark: red pen, circled, a little crooked. */
+.mark {
+  display: inline-block;
+  margin: 0.25rem 0 0.5rem;
+  padding: 0.05rem 0.85rem 0.15rem;
+  font-family: var(--hand);
+  font-weight: 700;
+  font-size: 1.75rem;
+  line-height: 1.3;
+  color: var(--redpen);
+  border: 2px solid var(--redpen);
+  border-radius: 50% / 45%;
+  transform: rotate(-4deg);
+}
+.mark small {
+  color: inherit;
+  font-size: 1.1rem;
+}
+.feedback {
+  color: #8f251e;
 }
 .grade-form {
   display: grid;
   gap: 0.5rem;
   margin-top: 0.5rem;
   max-width: 32rem;
+}
+.grade-form button {
+  justify-self: start;
+}
+
+/* Home (ADR-055) */
+.home > section + section {
+  margin-top: 2.5rem;
+}
+.greeting {
+  color: var(--ink-soft);
+  font-size: 1.05rem;
+  margin: 0;
+}
+.week-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+.week-head h1 {
+  font-size: 2.441rem;
+  margin: 0;
+}
+.week-range {
+  margin: 0.15rem 0 0;
+  color: var(--ink-soft);
+}
+.week-nav {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+.week-nav button {
+  padding: 0.4rem 0.75rem;
+  font-size: 0.9rem;
+}
+/* A timetable strip: seven columns, the day's work under each. */
+.week {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.day {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-height: 9rem;
+  padding: 0.6rem 0.5rem 0.75rem;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--line);
+  border-radius: 4px 4px 8px 8px;
+}
+.day.today {
+  border-top-color: var(--biro);
+}
+.day-name {
+  font-weight: 750;
+  font-size: 0.95rem;
+}
+.day.today .day-text {
+  background: linear-gradient(
+    transparent 58%,
+    var(--highlighter) 58%,
+    var(--highlighter) 92%,
+    transparent 92%
+  );
+}
+.day-date {
+  font-weight: 400;
+  color: var(--ink-soft);
+}
+.day-empty {
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+.due-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.4rem;
+}
+.due {
+  --cover: var(--biro);
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.4rem 0.5rem 0.45rem 0.6rem;
+  border-left: 4px solid var(--cover);
+  border-radius: 0 6px 6px 0;
+  background: color-mix(in srgb, var(--cover) 9%, #ffffff);
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 0.85rem;
+  line-height: 1.3;
+}
+.due:hover .due-title {
+  text-decoration: underline;
+}
+.due-course,
+.due-meta {
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+}
+.due-title {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.carry-on {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 0.75rem;
+}
+.carry {
+  --cover: var(--biro);
+  display: grid;
+  gap: 0.35rem;
+  height: 100%;
+  padding: 0.8rem 0.9rem;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--cover);
+  border-radius: 0 8px 8px 0;
+  color: var(--ink);
+  text-decoration: none;
+}
+.carry:hover strong {
+  text-decoration: underline;
+}
+.carry-meta {
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+.carry-bar {
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--feint);
+  overflow: hidden;
+}
+.carry-bar span {
+  display: block;
+  height: 100%;
+  background: var(--cover);
+}
+
+@media (max-width: 56rem) {
+  .week {
+    grid-template-columns: 1fr;
+  }
+  .day {
+    min-height: 0;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+  }
+  .day-name {
+    min-width: 7rem;
+  }
+  .day.free:not(.today) {
+    display: none;
+  }
+  .due-list {
+    flex: 1 1 14rem;
+  }
+}
+
+@media (max-width: 40rem) {
+  .page {
+    padding: 1.25rem 1rem 2rem;
+  }
+  .topbar {
+    padding: 0.6rem 1rem;
+  }
+  .public {
+    background-image: repeating-linear-gradient(
+      transparent 0,
+      transparent calc(2rem - 1px),
+      var(--feint) calc(2rem - 1px),
+      var(--feint) 2rem
+    );
+  }
+  .public-card {
+    padding: 1.5rem 1.25rem;
+  }
+  .people th:nth-child(4),
+  .people td:nth-child(4) {
+    display: none;
+  }
+  .upload {
+    margin-left: 0;
+  }
+  .week-head h1 {
+    font-size: 1.953rem;
+  }
+  .topbar {
+    gap: 0.4rem 1rem;
+  }
+  .topbar nav {
+    order: 3;
+    flex: 1 1 100%;
+  }
+  .who {
+    margin-left: auto;
+  }
+  .cover {
+    min-height: 12.5rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cover {
+    transition: none;
+  }
+  .cover:hover {
+    transform: none;
+  }
+}
+
+/* Headings that open a panel need no space above them. */
+.panel > h2:first-child,
+.panel > h3:first-child,
+.panel > form > h2:first-child {
+  margin-top: 0;
+}
+/* Action cells stay table cells; their links stack inside. */
+td.row-actions {
+  display: table-cell;
+}
+td.row-actions > * {
+  display: block;
+  margin-bottom: 0.35rem;
 }

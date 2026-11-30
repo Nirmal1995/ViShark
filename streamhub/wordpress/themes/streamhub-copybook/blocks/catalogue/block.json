@@ -1,0 +1,23 @@
+{
+  "$schema": "https://schemas.wp.org/trunk/block.json",
+  "apiVersion": 3,
+  "name": "streamhub/catalogue",
+  "title": "StreamHub courses",
+  "category": "widgets",
+  "icon": "book",
+  "description": "The live course list from the StreamHub app, as copybook covers.",
+  "textdomain": "streamhub-copybook",
+  "attributes": {
+    "view": {
+      "type": "string",
+      "enum": ["courses", "packs", "stack"],
+      "default": "courses"
+    }
+  },
+  "supports": {
+    "html": false,
+    "align": ["wide", "full"]
+  },
+  "editorScript": "file:./index.js",
+  "render": "file:./render.php"
+}
