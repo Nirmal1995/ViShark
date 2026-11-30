@@ -11,7 +11,7 @@ const escapeHtml = (value: string) =>
     (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch] ?? ch,
   );
 
-function render(
+export function render(
   to: string,
   subject: string,
   name: string,

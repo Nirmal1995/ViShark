@@ -6,6 +6,7 @@ import {
   GetObjectCommand,
   HeadBucketCommand,
   HeadObjectCommand,
+  PutObjectCommand,
   S3Client,
   S3ServiceException,
   UploadPartCommand,
@@ -49,6 +50,19 @@ export interface ObjectStorage {
    * when those temporary credentials expire (a few hours on EC2).
    */
   presignGet(key: string, expiresInSeconds: number): Promise<string>;
+  /**
+   * A time-limited single PUT for a small file (coursework). Content-Type and
+   * Content-Length are signed, so the browser must send exactly the declared
+   * type and size or storage refuses the upload.
+   */
+  presignPut(
+    key: string,
+    contentType: string,
+    sizeBytes: number,
+    expiresInSeconds: number,
+  ): Promise<string>;
+  /** A GET URL that makes the browser save the file under fileName, never render it. */
+  presignDownload(key: string, fileName: string, expiresInSeconds: number): Promise<string>;
   /** A small text object (playlists), refused above maxBytes. */
   getText(key: string, maxBytes: number): Promise<string>;
   /** Throws if the bucket is unreachable or access is denied. */
@@ -56,6 +70,21 @@ export interface ObjectStorage {
 }
 
 /** Thrown when storage rejects the parts on complete (wrong ETag, missing part, too small). */
+/**
+ * attachment; filename="..." with a plain ASCII fallback and the exact name
+ * in filename* (RFC 6266), so quotes or non-ASCII names cannot break the header.
+ */
+const encodeRfc5987 = (value: string) =>
+  encodeURIComponent(value).replace(
+    /['()*]/g,
+    (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+
+export function contentDisposition(fileName: string): string {
+  const ascii = fileName.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeRfc5987(fileName)}`;
+}
+
 export class StorageRejectedError extends Error {
   constructor(message: string) {
     super(message);
@@ -214,6 +243,42 @@ export class S3ObjectStorage implements ObjectStorage {
         ResponseContentDisposition: 'inline',
         // Private, per-user URLs: browsers may cache, shared caches must not.
         ResponseCacheControl: 'private, max-age=3600',
+      }),
+      { expiresIn: expiresInSeconds },
+    );
+  }
+
+  presignPut(
+    key: string,
+    contentType: string,
+    sizeBytes: number,
+    expiresInSeconds: number,
+  ): Promise<string> {
+    return getSignedUrl(
+      this.client,
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        ContentType: contentType,
+        ContentLength: sizeBytes,
+      }),
+      {
+        expiresIn: expiresInSeconds,
+        signableHeaders: new Set(['content-type', 'content-length']),
+      },
+    );
+  }
+
+  presignDownload(key: string, fileName: string, expiresInSeconds: number): Promise<string> {
+    return getSignedUrl(
+      this.client,
+      new GetObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        ResponseContentDisposition: contentDisposition(fileName),
+        // Never sniffed or rendered as a page from the bucket's origin.
+        ResponseContentType: 'application/octet-stream',
+        ResponseCacheControl: 'private, no-store',
       }),
       { expiresIn: expiresInSeconds },
     );

@@ -12,6 +12,7 @@ import { createMemoryMailer, type Mailer } from '../../src/infrastructure/mailer
 import { createRedis } from '../../src/infrastructure/redis.ts';
 import type { BotCheck } from '../../src/infrastructure/turnstile.ts';
 import { catalogRoutes } from '../../src/modules/catalog.ts';
+import { createCourseworkService } from '../../src/modules/coursework/coursework.service.ts';
 import {
   createS3Client,
   S3ObjectStorage,
@@ -165,7 +166,18 @@ export function buildAuthApp(options: {
     config,
   });
   auth.routes.push(
-    ...catalogRoutes({ uploads, playback, redis: options.redis }),
+    ...catalogRoutes({
+      uploads,
+      playback,
+      redis: options.redis,
+      coursework: createCourseworkService({
+        storage: testStorage(config),
+        mailer: options.mailer ?? createMemoryMailer().mailer,
+        logger: silentLogger,
+        settings: { webOrigin: config.WEB_ORIGIN, uploadUrlTtlSeconds: 900 },
+        ...(options.now ? { now: () => new Date(options.now!()) } : {}),
+      }),
+    }),
     ...(options.extraRoutes ?? []),
   );
   return createApp({

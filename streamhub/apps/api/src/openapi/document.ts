@@ -54,6 +54,16 @@ import {
   playbackDtoSchema,
   progressBodySchema,
   approveRegistrationBodySchema,
+  assignmentDtoSchema,
+  createAssignmentBodySchema,
+  downloadDtoSchema,
+  fileUploadDtoSchema,
+  gradeBodySchema,
+  startFileUploadBodySchema,
+  submissionDtoSchema,
+  submissionRowDtoSchema,
+  submitBodySchema,
+  updateAssignmentBodySchema,
   createPackBodySchema,
   packDtoSchema,
   publicCatalogueDtoSchema,
@@ -243,6 +253,11 @@ export function buildOpenApiDocument(version: string) {
         name: 'accounts',
         description:
           'Account administration: invitations, roles and status. Staff are invited; with a staff domain set, they sign in with an address on it (ADR-053).',
+      },
+      {
+        name: 'coursework',
+        description:
+          'Assignments, submissions and grading (ADR-054). Course teachers and admins set and grade work; enrolled students see published assignments and hand in their own. Files go straight to storage with a pre-signed PUT and are checked (size and first bytes) when attached.',
       },
       {
         name: 'sign-up',
@@ -863,6 +878,141 @@ export function buildOpenApiDocument(version: string) {
           },
         },
       },
+      '/api/v1/courses/{courseId}/assignments': {
+        get: {
+          tags: ['coursework'],
+          summary: 'Assignments of a course',
+          description:
+            'Teachers see drafts and hand-in counts; students see published work and their own submission.',
+          security: sessionOnly,
+          parameters: [{ ...idParam, name: 'courseId' }],
+          responses: {
+            '200': {
+              description: 'Assignments',
+              content: dataOf({ type: 'array', items: ref('AssignmentDto') }),
+            },
+            ...errors('401', '403', '404'),
+          },
+        },
+        post: {
+          tags: ['coursework'],
+          summary: 'Set an assignment (as a draft)',
+          security: authenticated,
+          parameters: [{ ...idParam, name: 'courseId' }],
+          requestBody: { required: true, content: json('CreateAssignmentBody') },
+          responses: {
+            '201': { description: 'Created', content: dataOf(ref('AssignmentDto')) },
+            ...errors('400', '401', '403', '404'),
+          },
+        },
+      },
+      '/api/v1/assignments/{id}': {
+        get: {
+          tags: ['coursework'],
+          summary: 'One assignment',
+          security: sessionOnly,
+          parameters: [idParam],
+          responses: {
+            '200': { description: 'Assignment', content: dataOf(ref('AssignmentDto')) },
+            ...errors('401', '403', '404'),
+          },
+        },
+        patch: {
+          tags: ['coursework'],
+          summary: 'Change, publish, close or attach files',
+          description:
+            'The first publish emails the enrolled students. A draft cannot come back once work was handed in.',
+          security: authenticated,
+          parameters: [idParam],
+          requestBody: { required: true, content: json('UpdateAssignmentBody') },
+          responses: {
+            '200': { description: 'Updated', content: dataOf(ref('AssignmentDto')) },
+            ...errors('400', '401', '403', '404'),
+          },
+        },
+        delete: {
+          tags: ['coursework'],
+          summary: 'Delete a draft',
+          security: authenticated,
+          parameters: [idParam],
+          responses: { '204': { description: 'Deleted' }, ...errors('401', '403', '404') },
+        },
+      },
+      '/api/v1/assignments/{id}/files': {
+        post: {
+          tags: ['coursework'],
+          summary: 'Start a file upload',
+          description:
+            'Teachers: an attachment. Students: their work (while open and not graded). PUT the file to uploadUrl with the given headers, then attach it by id.',
+          security: authenticated,
+          parameters: [idParam],
+          requestBody: { required: true, content: json('StartFileUploadBody') },
+          responses: {
+            '201': { description: 'Upload URL', content: dataOf(ref('FileUploadDto')) },
+            ...errors('400', '401', '403', '404', '429'),
+          },
+        },
+      },
+      '/api/v1/assignments/{id}/submission': {
+        put: {
+          tags: ['coursework'],
+          summary: 'Hand in (or replace) my work',
+          description:
+            'Late work is accepted and marked late. Graded work is final (409 ALREADY_GRADED).',
+          security: authenticated,
+          parameters: [idParam],
+          requestBody: { required: true, content: json('SubmitBody') },
+          responses: {
+            '200': { description: 'Submission', content: dataOf(ref('SubmissionDto')) },
+            ...errors('400', '401', '403', '404'),
+          },
+        },
+      },
+      '/api/v1/assignments/{id}/submissions': {
+        get: {
+          tags: ['coursework'],
+          summary: 'Hand-ins by student',
+          description: 'One row per enrolled student: MISSING, SUBMITTED, LATE or GRADED.',
+          security: sessionOnly,
+          parameters: [idParam],
+          responses: {
+            '200': {
+              description: 'Rows',
+              content: dataOf({ type: 'array', items: ref('SubmissionRowDto') }),
+            },
+            ...errors('401', '403', '404'),
+          },
+        },
+      },
+      '/api/v1/submissions/{id}/grade': {
+        put: {
+          tags: ['coursework'],
+          summary: 'Grade (released at once)',
+          description:
+            'The student is emailed that a grade is ready; the mark itself is only in the app.',
+          security: authenticated,
+          parameters: [idParam],
+          requestBody: { required: true, content: json('GradeBody') },
+          responses: {
+            '200': { description: 'Graded', content: dataOf(ref('SubmissionDto')) },
+            ...errors('400', '401', '403', '404'),
+          },
+        },
+      },
+      '/api/v1/coursework-files/{id}/download': {
+        get: {
+          tags: ['coursework'],
+          summary: 'Download link',
+          description:
+            'A 5-minute link that always downloads (never renders). Students get their own files and the attachments of their courses.',
+          security: sessionOnly,
+          parameters: [idParam],
+          responses: {
+            '200': { description: 'Link', content: dataOf(ref('DownloadDto')) },
+            ...errors('401', '403', '404'),
+          },
+        },
+      },
       '/api/v1/courses': {
         get: {
           tags: ['courses'],
@@ -1480,6 +1630,16 @@ export function buildOpenApiDocument(version: string) {
         PackDto: schema(packDtoSchema),
         PublicCatalogueDto: schema(publicCatalogueDtoSchema),
         RegistrationOptionsDto: schema(registrationOptionsDtoSchema),
+        CreateAssignmentBody: body(createAssignmentBodySchema),
+        UpdateAssignmentBody: body(updateAssignmentBodySchema),
+        StartFileUploadBody: body(startFileUploadBodySchema),
+        SubmitBody: body(submitBodySchema),
+        GradeBody: body(gradeBodySchema),
+        AssignmentDto: schema(assignmentDtoSchema),
+        SubmissionDto: schema(submissionDtoSchema),
+        SubmissionRowDto: schema(submissionRowDtoSchema),
+        FileUploadDto: schema(fileUploadDtoSchema),
+        DownloadDto: schema(downloadDtoSchema),
       },
       responses: {
         E400: errorResponse('Validation failed', 'BAD_REQUEST', 'Request validation failed', [

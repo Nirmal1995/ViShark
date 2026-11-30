@@ -14,6 +14,7 @@ import { createRedis, pingRedis } from './infrastructure/redis.ts';
 import { createS3Client, S3ObjectStorage } from './infrastructure/storage.ts';
 import { createAuthModule } from './modules/auth/index.ts';
 import { catalogRoutes } from './modules/catalog.ts';
+import { createCourseworkService } from './modules/coursework/coursework.service.ts';
 import { ensureIndexes } from './database/indexes.ts';
 import { migrateData } from './database/migrations.ts';
 import { HealthService } from './modules/health/health.service.ts';
@@ -58,11 +59,12 @@ function main(): void {
     metrics,
   );
 
+  const mailer = createMailer(config);
   const auth = createAuthModule({
     config,
     logger,
     redis,
-    mailer: createMailer(config),
+    mailer,
     // Resolves once the first MongoDB connection succeeds (never rejects);
     // the session store waits on it.
     mongoClientPromise: whenConnected(),
@@ -105,7 +107,13 @@ function main(): void {
     onVerified: (video) => processing.enqueue(video),
   });
   const playback = createPlaybackService({ storage: uploadsStorage, media: mediaStorage, config });
-  auth.routes.push(...catalogRoutes({ uploads, playback, redis }));
+  const coursework = createCourseworkService({
+    storage: uploadsStorage,
+    mailer,
+    logger,
+    settings: { webOrigin: config.WEB_ORIGIN, uploadUrlTtlSeconds: config.UPLOAD_URL_TTL_SECONDS },
+  });
+  auth.routes.push(...catalogRoutes({ uploads, playback, coursework, redis }));
 
   const webApp = config.WEB_APP_DIR
     ? webAppHandler({

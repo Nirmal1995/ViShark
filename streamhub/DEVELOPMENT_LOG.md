@@ -654,3 +654,24 @@ Decided by the owner: Terraform instead of the manual runbooks, managing the exi
 ### Outcome
 
 The platform takes sign-ups end to end; the dev server is monitored from inside and from outside. Not yet: alert delivery (Alertmanager), SES production access for sign-up emails to arbitrary addresses, Turnstile keys.
+
+## Phase 7b: assignments, submissions and grading (2026-11-30)
+
+### Completed
+
+- Assignments per course (draft, published, closed) with due date, maximum mark, instructions and teacher attachments; the first publish emails the enrolled students (ADR-054).
+- Submissions: files straight to S3 with a signed single PUT, checked on attach (size and first bytes); resubmission until graded; late work flagged.
+- Grading with mark and feedback, released at once, with an email to the student; the teacher's list shows missing, handed in, late and graded for every enrolled student.
+- Forced-download links for every file; access decided from the course on each request.
+- Web: assignments on the course page, an assignment page for teachers (edit, attach, publish, close, grade) and students (hand in, see grade).
+- Infra: the dev server role may read and write `coursework/*` in the uploads bucket (separate PR, applied before the code).
+- Tests: 8 integration tests (visibility, roles, upload checks, disguised files, stolen file ids, late work, closing, grading, downloads), unit tests for the signature check and download names, web helper tests, and a browser run of the whole flow.
+
+### Errors encountered
+
+1. The local MongoDB and Redis had stopped between sessions; restarted them and recreated the local buckets and their CORS rule.
+2. Lint rejected a control-character regular expression in the file-name check; replaced it with a character comparison.
+
+### Outcome
+
+Teachers can set, collect and grade work; students hand in and see their marks. Not yet: an antivirus scan and a cleanup job for orphaned uploads.

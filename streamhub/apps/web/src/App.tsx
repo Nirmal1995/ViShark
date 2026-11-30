@@ -5,6 +5,7 @@ import { AuthProvider, useAuth } from './auth/AuthContext.tsx';
 import { AppLayout, PublicLayout } from './components/Layout.tsx';
 import { Loading } from './components/ui.tsx';
 import { AccountPage } from './pages/AccountPage.tsx';
+import { AssignmentPage } from './pages/AssignmentPage.tsx';
 import { AcceptInvitationPage } from './pages/AcceptInvitationPage.tsx';
 import { AdminUsersPage } from './pages/admin/AdminUsersPage.tsx';
 import { PacksPage } from './pages/admin/PacksPage.tsx';
@@ -100,6 +101,7 @@ export function AppRoutes() {
         <Route index element={<Home />} />
         <Route path="/courses/:courseId" element={<CoursePage />} />
         <Route path="/courses/:courseId/lessons/:lessonId" element={<LessonPage />} />
+        <Route path="/courses/:courseId/assignments/:assignmentId" element={<AssignmentPage />} />
         <Route path="/account" element={<AccountPage />} />
         <Route
           path="/admin/users"

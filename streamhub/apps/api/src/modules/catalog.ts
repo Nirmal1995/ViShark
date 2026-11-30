@@ -2,6 +2,8 @@ import type { Router } from 'express';
 import { auditRouter } from './audit/audit.routes.ts';
 import { categoriesRouter } from './categories/categories.routes.ts';
 import { coursesRouter } from './courses/courses.routes.ts';
+import { courseworkRouter } from './coursework/coursework.routes.ts';
+import type { CourseworkService } from './coursework/coursework.service.ts';
 import type { Redis } from 'ioredis';
 import { libraryRouter, playbackRouter } from './playback/playback.routes.ts';
 import type { PlaybackService } from './playback/playback.service.ts';
@@ -18,6 +20,7 @@ import { adminVideosRouter, videosRouter } from './videos/videos.routes.ts';
 export function catalogRoutes(deps: {
   uploads: UploadsService;
   playback: PlaybackService;
+  coursework: CourseworkService;
   redis: Redis;
 }): {
   path: string;
@@ -32,5 +35,6 @@ export function catalogRoutes(deps: {
     { path: '/admin', router: adminVideosRouter() },
     { path: '/admin', router: uploadsRouter(deps.uploads) },
     { path: '/admin', router: auditRouter() },
+    { path: '/', router: courseworkRouter(deps.coursework) },
   ];
 }
