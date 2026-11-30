@@ -118,7 +118,9 @@ services:
       - --storage.tsdb.retention.size=2GB
     volumes:
       - ./observability/prometheus:/etc/prometheus:ro
-      - /etc/streamhub/prometheus-targets:/etc/prometheus/targets:ro
+      # Not under /etc/prometheus: that mount is read-only, so Docker could
+      # not create a mountpoint inside it.
+      - /etc/streamhub/prometheus-targets:/etc/prometheus-targets:ro
       - prometheus-data:/prometheus
     depends_on:
       - api

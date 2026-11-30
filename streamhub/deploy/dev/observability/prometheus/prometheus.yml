@@ -42,13 +42,14 @@ scrape_configs:
       - targets: ['redis-exporter:9121']
 
   # Outside-in checks through Cloudflare and the tunnel, the way users come
-  # in. The deploy hook writes the targets (from WEB_ORIGIN) to targets/.
+  # in. The deploy hook writes the targets (from WEB_ORIGIN) to
+  # /etc/streamhub/prometheus-targets on the server.
   - job_name: blackbox
     metrics_path: /probe
     params:
       module: [http_2xx]
     file_sd_configs:
-      - files: ['targets/probes.json']
+      - files: ['/etc/prometheus-targets/probes.json']
     relabel_configs:
       - source_labels: [__address__]
         target_label: __param_target
