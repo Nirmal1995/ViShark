@@ -281,6 +281,9 @@ These parts are built by Terraform, not by hand: [terraform.md](terraform.md) (A
 - **WordPress:** security groups (task outbound only; EFS and MySQL only from the task), EFS with an access point (uid 33, transit encryption, IAM authorisation), RDS MySQL 8.4 (`db.t4g.micro`, private, encrypted, deletion protection), the database password (generated during apply and written only to RDS and SSM), the two task roles, the task definition (`infra/aws/ecs/wordpress-task-definition.json`) and the Fargate Spot service.
 - **SES:** the domain identity with DKIM, SPF and DMARC records in Cloudflare.
 
+- **Observability (ADR-052):** the server is a t3.small; Grafana's admin password in `/streamhub/dev/GRAFANA_ADMIN_PASSWORD` (generated, never in the state) and `GRAFANA_ROOT_URL`; the tunnel route `grafana.<DOMAIN>` to `http://grafana:3000` behind Access. The next deploy starts Prometheus, Grafana and the exporters ([observability.md](observability.md)).
+- **Sign-up (ADR-053):** `STAFF_EMAIL_DOMAIN` in SSM. Optional, by hand: `TURNSTILE_SITE_KEY` (String) and `TURNSTILE_SECRET_KEY` (SecureString) from a Cloudflare Turnstile widget for `app.<DOMAIN>` turn on the bot check on the sign-up forms.
+
 Still by hand, because no API does it: the registrar's nameservers, the Zero Trust team name, SES production access, and the WordPress installer. [terraform.md](terraform.md) lists them in order.
 
 ## Day-to-day

@@ -94,6 +94,12 @@ export const lessonDtoSchema = catalogueVideoDtoSchema.extend({
 
 export const courseDetailDtoSchema = courseDtoSchema.extend({
   lessons: z.array(lessonDtoSchema),
+  /**
+   * The teachers' school addresses, so an enrolled student can write to them
+   * directly (ADR-053). Only in the course detail, which only people with
+   * access to the course can open.
+   */
+  teacherContacts: z.array(personRefSchema.extend({ email: z.string() })),
 });
 
 export const enrolmentDtoSchema = z.object({

@@ -6,7 +6,7 @@ type Detail = string | number | boolean | null;
 
 export type AuditEntry = {
   action: string;
-  targetType: 'video' | 'category' | 'user' | 'course';
+  targetType: 'video' | 'category' | 'user' | 'course' | 'registration' | 'pack';
   targetId?: Types.ObjectId | string | null;
   details?: Record<string, Detail>;
 };

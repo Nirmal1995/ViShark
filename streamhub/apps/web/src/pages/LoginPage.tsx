@@ -63,7 +63,8 @@ function PasswordForm({
         <Link to="/forgot-password">Forgot your password?</Link>
       </p>
       <p className="aside">
-        Accounts are created by your school. Ask your administrator for an invitation.
+        New here? <Link to="/register">Sign up as a student</Link> or{' '}
+        <Link to="/apply">apply to teach</Link>.
       </p>
     </form>
   );

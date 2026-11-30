@@ -27,3 +27,7 @@ export const forbidden = (message = 'Forbidden') => new AppError(403, 'FORBIDDEN
 export const notFound = (message = 'Resource not found') => new AppError(404, 'NOT_FOUND', message);
 
 export const conflict = (message = 'Conflict') => new AppError(409, 'CONFLICT', message);
+
+/** A 400 that points at one field, in the same shape as a schema validation failure. */
+export const invalidField = (path: string, message: string) =>
+  badRequest('Request validation failed', [{ location: 'body', path, message }]);

@@ -37,10 +37,28 @@ export const displayNameSchema = z
   .regex(/^[^\p{C}]+$/u, 'contains invalid characters')
   .meta({ example: 'Alex Murphy' });
 
+/** Most courses a student can ask for in one sign-up (packs included). */
+export const MAX_REQUESTED_COURSES = 20;
+
+/**
+ * Student sign-up (ADR-053). With sign-up approval on, the student picks a
+ * pack, individual courses or both; a reviewer approves and that enrols them.
+ * turnstileToken is Cloudflare Turnstile's answer, checked on the server when
+ * the bot check is configured.
+ */
 export const registerBodySchema = z.strictObject({
   email: emailSchema,
   password: passwordSchema,
   displayName: displayNameSchema,
+  courseIds: z
+    .array(z.string().regex(/^[a-f0-9]{24}$/, 'must be a 24-character hex id'))
+    .max(MAX_REQUESTED_COURSES)
+    .default([]),
+  packId: z
+    .string()
+    .regex(/^[a-f0-9]{24}$/, 'must be a 24-character hex id')
+    .optional(),
+  turnstileToken: z.string().min(1).max(2048).optional(),
 });
 
 export const loginBodySchema = z.strictObject({

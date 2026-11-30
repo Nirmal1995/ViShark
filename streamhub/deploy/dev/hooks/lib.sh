@@ -14,6 +14,9 @@ COMPOSE=(docker compose --project-directory "$RELEASE_DIR" -f "$RELEASE_DIR/comp
   --env-file "$RELEASE_DIR/release.env")
 # The Cloudflare Tunnel runs when after-install found its token (ADR-050).
 [ -f "$RUNTIME_DIR/tunnel.env" ] && COMPOSE+=(--profile tunnel)
+# Prometheus, Grafana and the exporters run once after-install found the
+# Grafana admin password (ADR-052).
+[ -f "$RUNTIME_DIR/grafana_admin_password" ] && COMPOSE+=(--profile observability)
 
 log() { printf '[%s] %s\n' "$(date -u +%H:%M:%S)" "$*"; }
 die() { log "ERROR: $*"; exit 1; }

@@ -243,6 +243,11 @@ export function createProcessingService(deps: {
       return { requeued, failed };
     },
 
+    /** Transcode jobs by state, for the queue metric (ADR-052). */
+    async jobCounts(): Promise<Record<string, number>> {
+      return queue.getJobCounts('waiting', 'prioritized', 'active', 'delayed', 'failed');
+    },
+
     async close() {
       await Promise.allSettled([resultsWorker?.close(), queue.close()]);
     },

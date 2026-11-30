@@ -12,6 +12,13 @@ import { usersRouter } from '../users/users.routes.ts';
 import { authRouter } from './auth.routes.ts';
 import { createAuthService } from './auth.service.ts';
 import { createInvitationService } from './invitations.service.ts';
+import { createTurnstile, type BotCheck } from '../../infrastructure/turnstile.ts';
+import {
+  adminPacksRouter,
+  adminRegistrationsRouter,
+  publicRegistrationRouter,
+} from '../registrations/registrations.routes.ts';
+import { createRegistrationService } from '../registrations/registrations.service.ts';
 import { createLoginThrottle } from './login-throttle.ts';
 import { mfaRouter } from './mfa.routes.ts';
 import { createMfaService } from './mfa.service.ts';
@@ -44,6 +51,10 @@ export type AuthModuleConfig = Pick<
   | 'ARGON2_PARALLELISM'
   | 'AUTH_REQUIRE_EMAIL_VERIFICATION'
   | 'AUTH_PUBLIC_REGISTRATION'
+  | 'AUTH_SIGNUP_APPROVAL'
+  | 'STAFF_EMAIL_DOMAIN'
+  | 'TURNSTILE_SITE_KEY'
+  | 'TURNSTILE_SECRET_KEY'
   | 'INVITATION_TTL_HOURS'
   | 'AUTH_IP_LIMIT'
   | 'AUTH_IP_WINDOW_SECONDS'
@@ -75,11 +86,32 @@ export function createAuthModule(deps: {
   policy?: SessionPolicy;
   /** Tests move the clock for TOTP replay and drift cases. */
   now?: () => number;
+  /** Tests replace the Turnstile check; production builds it from the config. */
+  botCheck?: BotCheck;
 }): AuthModule {
   const { config } = deps;
   const policy = deps.policy ?? sessionPolicyFromConfig(config);
   const sessionCookie = cookieName(config.COOKIE_SECURE);
   const hasher = createPasswordHasher(config);
+  const botCheck =
+    deps.botCheck ?? createTurnstile({ secret: config.TURNSTILE_SECRET_KEY, logger: deps.logger });
+  const invitations = createInvitationService({
+    hasher,
+    tokens: createTokenStore(InvitationTokenModel, config.INVITATION_TTL_HOURS * 3_600_000),
+    mailer: deps.mailer,
+    logger: deps.logger,
+    settings: {
+      webOrigin: config.WEB_ORIGIN,
+      ttlHours: config.INVITATION_TTL_HOURS,
+      staffDomain: config.STAFF_EMAIL_DOMAIN,
+    },
+  });
+  const registrations = createRegistrationService({
+    invitations,
+    mailer: deps.mailer,
+    logger: deps.logger,
+    settings: { webOrigin: config.WEB_ORIGIN, staffDomain: config.STAFF_EMAIL_DOMAIN },
+  });
   const auth = createAuthService({
     hasher,
     throttle: createLoginThrottle(
@@ -98,20 +130,16 @@ export function createAuthModule(deps: {
       PasswordResetTokenModel,
       config.PASSWORD_RESET_TTL_MINUTES * 60_000,
     ),
+    signups: registrations,
     settings: {
+      signupApproval: config.AUTH_SIGNUP_APPROVAL,
+      staffDomain: config.STAFF_EMAIL_DOMAIN,
       requireEmailVerification: config.AUTH_REQUIRE_EMAIL_VERIFICATION,
       webOrigin: config.WEB_ORIGIN,
       emailLimitPerHour: config.AUTH_EMAIL_LIMIT_PER_HOUR,
       verificationTtlHours: config.EMAIL_VERIFICATION_TTL_HOURS,
       resetTtlMinutes: config.PASSWORD_RESET_TTL_MINUTES,
     },
-  });
-  const invitations = createInvitationService({
-    hasher,
-    tokens: createTokenStore(InvitationTokenModel, config.INVITATION_TTL_HOURS * 3_600_000),
-    mailer: deps.mailer,
-    logger: deps.logger,
-    settings: { webOrigin: config.WEB_ORIGIN, ttlHours: config.INVITATION_TTL_HOURS },
   });
   const mfa = createMfaService({
     box: createSecretBox(config.MFA_ENCRYPTION_KEY),
@@ -152,13 +180,33 @@ export function createAuthModule(deps: {
           redis: deps.redis,
           cookieSecure: config.COOKIE_SECURE,
           publicRegistration: config.AUTH_PUBLIC_REGISTRATION,
+          botCheck,
           limits,
         }),
       },
+      {
+        path: '/',
+        router: publicRegistrationRouter({
+          registrations,
+          botCheck,
+          redis: deps.redis,
+          limits,
+          options: {
+            open: config.AUTH_PUBLIC_REGISTRATION,
+            approval: config.AUTH_SIGNUP_APPROVAL,
+            turnstileSiteKey: config.TURNSTILE_SITE_KEY ?? null,
+          },
+        }),
+      },
+      { path: '/admin', router: adminRegistrationsRouter({ registrations }) },
+      { path: '/admin', router: adminPacksRouter({ registrations }) },
       // Two-factor endpoints (/auth/mfa/...). The /auth router has no /mfa paths, so requests fall through to this one.
       { path: '/auth/mfa', router: mfaRouter({ auth, mfa, redis: deps.redis, limits }) },
       { path: '/users', router: usersRouter({ auth, clearSessionCookie }) },
-      { path: '/admin/users', router: adminUsersRouter({ invitations }) },
+      {
+        path: '/admin/users',
+        router: adminUsersRouter({ invitations, staffDomain: config.STAFF_EMAIL_DOMAIN }),
+      },
     ],
   };
 }

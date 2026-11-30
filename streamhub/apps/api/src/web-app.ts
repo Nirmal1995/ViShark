@@ -37,22 +37,26 @@ export function storageOrigins(
 export function webAppHandler(options: {
   dir: string;
   storageOrigins: readonly string[];
+  /** Cloudflare Turnstile on the sign-up forms: its script and frame are allowed. */
+  turnstile?: boolean;
 }): RequestHandler {
   const indexFile = path.join(options.dir, 'index.html');
   if (!existsSync(indexFile)) {
     throw new Error(`WEB_APP_DIR has no index.html: ${options.dir}`);
   }
   const storage = [...options.storageOrigins];
+  const challenges = options.turnstile ? ['https://challenges.cloudflare.com'] : [];
 
   const pageHelmet = helmet({
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
-        scriptSrc: ["'self'"],
+        scriptSrc: ["'self'", ...challenges],
         styleSrc: ["'self'"],
         imgSrc: ["'self'", 'data:', ...storage],
         mediaSrc: ["'self'", 'blob:', ...storage],
-        connectSrc: ["'self'", ...storage],
+        connectSrc: ["'self'", ...storage, ...challenges],
+        frameSrc: challenges.length ? challenges : ["'none'"],
         // hls.js runs its demuxer in a worker built from a blob URL.
         workerSrc: ["'self'", 'blob:'],
         objectSrc: ["'none'"],

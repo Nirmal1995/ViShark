@@ -526,3 +526,96 @@ th {
     margin-left: 0;
   }
 }
+
+/* Sign-up and review (ADR-053) */
+.public-card-wide {
+  width: min(40rem, 100%);
+}
+.choices {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.75rem;
+  margin: 0 0 var(--space);
+  display: grid;
+  gap: 0.5rem;
+}
+.choices legend {
+  font-weight: 600;
+  padding: 0 0.25rem;
+}
+.choice {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  font-weight: 400;
+}
+.choice input {
+  margin-top: 0.3rem;
+}
+.choice span {
+  display: flex;
+  flex-direction: column;
+}
+.choice small {
+  color: var(--ink-soft);
+}
+.turnstile {
+  margin: 0 0 var(--space);
+  min-height: 65px;
+}
+.tabs {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin-bottom: var(--space);
+  flex-wrap: wrap;
+}
+.tab {
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+.tab.active {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
+.review-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+.review-item {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 1rem;
+}
+.review-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: flex-start;
+}
+.review-actions {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+.pre {
+  white-space: pre-wrap;
+}
+.contacts {
+  color: var(--ink-soft);
+}
+button.danger:not(.link) {
+  background: var(--danger);
+  border-color: var(--danger);
+}
+.review-actions .row-actions {
+  display: flex;
+  flex-direction: row;
+  gap: 0.5rem;
+  align-items: center;
+}

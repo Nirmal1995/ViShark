@@ -10,7 +10,9 @@ import type { Logger } from 'pino';
 import { AppError } from '../../common/errors.ts';
 import { sendInBackground, type Mailer } from '../../infrastructure/mailer.ts';
 import { hit } from '../../middleware/rate-limit.ts';
-import { UserModel, type UserDocument } from '../users/user.model.ts';
+import { assertAddressFitsRole } from '../../common/staff-domain.ts';
+import type { RegistrationService } from '../registrations/registrations.service.ts';
+import { UserModel, type UserDocument, inboxOf } from '../users/user.model.ts';
 import {
   accountDeactivatedEmail,
   alreadyRegisteredEmail,
@@ -38,6 +40,10 @@ export const invalidToken = () =>
 export const emailFingerprint = (email: string) =>
   createHash('sha256').update(email).digest('hex').slice(0, 16);
 
+/** Active accounts and sign-ups waiting for review may reset a forgotten password. */
+const canReset = (user: Pick<UserDocument, 'status'>) =>
+  user.status === 'ACTIVE' || user.status === 'PENDING';
+
 function isDuplicateKeyError(err: unknown): boolean {
   return typeof err === 'object' && err !== null && (err as { code?: unknown }).code === 11000;
 }
@@ -52,7 +58,11 @@ export function createAuthService(deps: {
   redis: Redis;
   verificationTokens: TokenStore;
   resetTokens: TokenStore;
+  /** Student sign-up review (ADR-053); used when settings.signupApproval is on. */
+  signups?: Pick<RegistrationService, 'assertRequestable' | 'recordStudentSignup'>;
   settings: {
+    signupApproval?: boolean;
+    staffDomain?: string | undefined;
     requireEmailVerification: boolean;
     webOrigin: string;
     emailLimitPerHour: number;
@@ -86,11 +96,12 @@ export function createAuthService(deps: {
     const token = await deps.verificationTokens.issue(user._id);
     send(
       verificationEmail(
-        user.email,
+        inboxOf(user),
         user.displayName,
         settings.webOrigin,
         token,
         settings.verificationTtlHours,
+        user.status === 'PENDING',
       ),
       'auth.email.verification',
     );
@@ -118,6 +129,11 @@ export function createAuthService(deps: {
      */
     async register(input: RegisterBody): Promise<void> {
       assertPasswordAcceptable(input.password, input.email);
+      assertAddressFitsRole('STUDENT', input.email, settings.staffDomain);
+      // With approval on, the sign-up must ask for something to review.
+      // Checked before any account lookup, so it says nothing about accounts.
+      const review = settings.signupApproval && deps.signups ? deps.signups : undefined;
+      if (review) await review.assertRequestable(input.courseIds, input.packId);
       // Hash first, even for duplicates, so both paths take the same time.
       const passwordHash = await hasher.hash(input.password);
       try {
@@ -125,8 +141,21 @@ export function createAuthService(deps: {
           email: input.email,
           passwordHash,
           displayName: input.displayName,
+          status: review ? 'PENDING' : 'ACTIVE',
         });
-        log.info({ event: 'auth.register', userId: user._id.toString() }, 'account created');
+        if (review) {
+          try {
+            await review.recordStudentSignup(user, input.courseIds, input.packId);
+          } catch (err) {
+            // No account without its review request: it could never be approved.
+            await UserModel.deleteOne({ _id: user._id, status: 'PENDING' });
+            throw err;
+          }
+        }
+        log.info(
+          { event: 'auth.register', userId: user._id.toString(), status: user.status },
+          'account created',
+        );
         await sendVerification(user);
       } catch (err) {
         if (!isDuplicateKeyError(err)) throw err;
@@ -137,7 +166,7 @@ export function createAuthService(deps: {
         const existing = await UserModel.findOne({ email: input.email }).exec();
         if (existing && (await emailAllowed(input.email, 'duplicate'))) {
           send(
-            alreadyRegisteredEmail(existing.email, existing.displayName, settings.webOrigin),
+            alreadyRegisteredEmail(inboxOf(existing), existing.displayName, settings.webOrigin),
             'auth.email.duplicate',
           );
         }
@@ -158,14 +187,20 @@ export function createAuthService(deps: {
     async resendVerification(email: string): Promise<void> {
       if (!(await emailAllowed(email, 'verification'))) return;
       const user = await UserModel.findOne({ email }).exec();
-      if (user && !user.emailVerifiedAt && user.status === 'ACTIVE') await sendVerification(user);
+      if (
+        user &&
+        !user.emailVerifiedAt &&
+        (user.status === 'ACTIVE' || user.status === 'PENDING')
+      ) {
+        await sendVerification(user);
+      }
     },
 
     /** Always succeeds from the caller's point of view (no account enumeration). */
     async forgotPassword(email: string): Promise<void> {
       if (!(await emailAllowed(email, 'reset'))) return;
       const user = await UserModel.findOne({ email }).exec();
-      if (!user || user.status !== 'ACTIVE') {
+      if (!user || !canReset(user)) {
         log.info(
           { event: 'auth.password.reset_requested_unknown', email: emailFingerprint(email) },
           'reset for unknown email',
@@ -175,7 +210,7 @@ export function createAuthService(deps: {
       const token = await deps.resetTokens.issue(user._id);
       send(
         passwordResetEmail(
-          user.email,
+          inboxOf(user),
           user.displayName,
           settings.webOrigin,
           token,
@@ -201,7 +236,7 @@ export function createAuthService(deps: {
       const pendingUserId = await deps.resetTokens.peek(input.token);
       if (!pendingUserId) throw invalidToken();
       const user = await UserModel.findById(pendingUserId).select('+passwordHash').exec();
-      if (!user || user.status !== 'ACTIVE') throw invalidToken();
+      if (!user || !canReset(user)) throw invalidToken();
       assertPasswordAcceptable(input.password, user.email);
       // Atomic single use: of two concurrent requests, only one gets the token.
       const userId = await deps.resetTokens.consume(input.token);
@@ -219,7 +254,7 @@ export function createAuthService(deps: {
         { event: 'auth.password.reset', userId: user._id.toString(), revokedSessions: revoked },
         'password reset',
       );
-      send(passwordChangedEmail(user.email, user.displayName), 'auth.email.password_changed');
+      send(passwordChangedEmail(inboxOf(user), user.displayName), 'auth.email.password_changed');
     },
 
     /**
@@ -238,7 +273,7 @@ export function createAuthService(deps: {
       await user.save();
       await deps.resetTokens.revokeAll(user._id);
       log.info({ event: 'auth.password.changed', userId }, 'password changed');
-      send(passwordChangedEmail(user.email, user.displayName), 'auth.email.password_changed');
+      send(passwordChangedEmail(inboxOf(user), user.displayName), 'auth.email.password_changed');
       return user;
     },
 
@@ -255,7 +290,7 @@ export function createAuthService(deps: {
         { event: 'auth.account.deactivated', userId, revokedSessions: revoked },
         'account deactivated',
       );
-      send(accountDeactivatedEmail(user.email, user.displayName), 'auth.email.deactivated');
+      send(accountDeactivatedEmail(inboxOf(user), user.displayName), 'auth.email.deactivated');
     },
 
     /**
@@ -287,7 +322,7 @@ export function createAuthService(deps: {
 
       // Only reachable with the correct password, so these do not leak
       // account existence to an attacker who is guessing.
-      if (user.status !== 'ACTIVE') {
+      if (user.status !== 'ACTIVE' && user.status !== 'PENDING') {
         log.warn(
           { event: 'auth.login.blocked', reason: 'deactivated', userId: user._id.toString() },
           'login blocked',
@@ -303,6 +338,17 @@ export function createAuthService(deps: {
           403,
           'EMAIL_NOT_VERIFIED',
           'Please verify your email address before signing in',
+        );
+      }
+      if (user.status === 'PENDING') {
+        log.info(
+          { event: 'auth.login.blocked', reason: 'pending', userId: user._id.toString() },
+          'login blocked',
+        );
+        throw new AppError(
+          403,
+          'ACCOUNT_PENDING',
+          'Your sign-up is waiting for approval. We will email you when it is approved.',
         );
       }
 

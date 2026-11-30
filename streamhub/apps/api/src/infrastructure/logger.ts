@@ -19,6 +19,7 @@ export const REDACT_PATHS = [
   '*.secret',
   '*.accessKeyId',
   '*.secretAccessKey',
+  '*.turnstileToken',
 ];
 
 export function createLogger(

@@ -33,7 +33,7 @@ Authentication events carry an `event` field for filtering (CloudWatch Logs Insi
 | `auth.register` / `auth.register.duplicate`                                                                                                                                               | info       | `userId` or `email` fingerprint                                                        |
 | `auth.login.succeeded`                                                                                                                                                                    | info       | `userId`                                                                               |
 | `auth.login.failed`                                                                                                                                                                       | warn       | `email` fingerprint (truncated SHA-256)                                                |
-| `auth.login.blocked`                                                                                                                                                                      | info/warn  | `userId`, `reason` (`unverified`, `deactivated`)                                       |
+| `auth.login.blocked`                                                                                                                                                                      | info/warn  | `userId`, `reason` (`unverified`, `deactivated`, `pending`)                            |
 | `auth.logout`, `auth.session.revoked`, `auth.session.revoked_others`                                                                                                                      | info       | `userId`, `revoked`                                                                    |
 | `auth.password.rehashed`                                                                                                                                                                  | info       | `userId`                                                                               |
 | `admin.created`, `admin.promoted`                                                                                                                                                         | info       | `userId`, `via: cli`                                                                   |
@@ -77,11 +77,12 @@ Prometheus format on a separate port: `http://127.0.0.1:4001/metrics` (`API_METR
 | `http_requests_total`                                                              | counter   | `method`, `route`, `status_code` |
 | `http_request_duration_seconds`                                                    | histogram | `method`, `route`, `status_code` |
 | `dependency_up`                                                                    | gauge     | `dependency`                     |
+| `bullmq_queue_jobs`                                                                | gauge     | `queue`, `state`                 |
 | Node.js defaults (`process_cpu_*`, `nodejs_heap_*`, `nodejs_eventloop_lag_*`, ...) | various   | none                             |
 
 `route` is the matched route pattern (`/api/v1/videos/:id`), or `unmatched` for 404s, so label cardinality stays bounded.
 
-Later phases add: active sessions, upload failures, processing duration and failures, catalogue latency, queue job counts.
+`bullmq_queue_jobs` is read from Redis when Prometheus scrapes (states `waiting`, `prioritized`, `active`, `delayed`, `failed`); while Redis is down the series is simply missing.
 
 ### Useful queries (PromQL)
 
@@ -96,6 +97,52 @@ histogram_quantile(0.95, sum by (le, route) (rate(http_request_duration_seconds_
 ## Graceful shutdown
 
 On `SIGTERM` (sent by ECS or `docker stop`): readiness flips to 503, the HTTP server stops accepting connections and closes idle keep-alive sockets, in-flight requests finish, MongoDB disconnects, the process exits 0. If that takes longer than `API_SHUTDOWN_TIMEOUT_MS` (10 s) it exits 1. ECS removes the task from the ALB target group before sending `SIGTERM`, and the ALB deregistration delay covers in-flight requests.
+
+## Prometheus and Grafana on the dev server (ADR-052)
+
+Everything is in `deploy/dev/observability` and ships with each deploy. It runs once Terraform has created `/streamhub/dev/GRAFANA_ADMIN_PASSWORD` (Compose profile `observability`).
+
+| Container           | Image                              | Scrapes or does                                                                   |
+| ------------------- | ---------------------------------- | --------------------------------------------------------------------------------- |
+| `prometheus`        | `prom/prometheus:v3.16.0`          | everything below, every 30 s; 15 days or 2 GB                                     |
+| `grafana`           | `grafana/grafana:13.3.2`           | dashboards and alert list, at `grafana.<domain>`                                  |
+| `node-exporter`     | `prom/node-exporter:v1.13.1`       | the server: CPU, memory, disk, load                                               |
+| `cadvisor`          | `ghcr.io/google/cadvisor:v0.61.1`  | each container: CPU, memory against its limit, network                            |
+| `redis-exporter`    | `oliver006/redis_exporter:v1.99.0` | Redis memory, clients, commands                                                   |
+| `blackbox-exporter` | `prom/blackbox-exporter:v0.29.1`   | `https://app.<domain>/health/ready` and `/login`, from outside through Cloudflare |
+
+**Opening Grafana.** `https://grafana.<domain>` goes through Cloudflare Access (your email must be in `TF_ACCESS_EMAILS`, with the one-time PIN login method on), then Grafana's login: user `admin`, password from SSM:
+
+```bash
+aws ssm get-parameter --name /streamhub/dev/GRAFANA_ADMIN_PASSWORD --with-decryption --query Parameter.Value --output text
+```
+
+Until Access lets you in, use SSM port forwarding to the server's loopback and open `http://localhost:3000`:
+
+```bash
+aws ssm start-session --target <instance-id> --document-name AWS-StartPortForwardingSession \
+  --parameters '{"portNumber":["3000"],"localPortNumber":["3000"]}'
+```
+
+**Dashboards** (folder StreamHub, read-only; change the JSON and deploy): StreamHub API (rate, errors, duration, dependencies, transcode queue, event loop), StreamHub host and containers, StreamHub uptime and alerts.
+
+**Alerts** (`prometheus/rules/streamhub.yml`, tested by `prometheus/tests/streamhub.test.yml`):
+
+| Alert                                                                                                        | Fires when                                       | Severity |
+| ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------ | -------- |
+| `ApiDown`                                                                                                    | the API's metrics port does not answer for 2 min | critical |
+| `DependencyDown`                                                                                             | MongoDB or Redis fails readiness for 2 min       | critical |
+| `SiteUnreachable`                                                                                            | a probe through Cloudflare fails for 3 min       | critical |
+| `RedisDown`                                                                                                  | the exporter cannot reach Redis for 2 min        | critical |
+| `HighErrorRate`                                                                                              | over 5% 5xx for 10 min, with real traffic        | warning  |
+| `SlowResponses`                                                                                              | p95 above 1 s for 10 min                         | warning  |
+| `TranscodeBacklog`                                                                                           | more than 5 jobs waiting for 30 min              | warning  |
+| `DiskAlmostFull`, `MemoryLow`, `CpuBusy`, `ContainerNearMemoryLimit`, `TargetDown`, `CertificateExpiresSoon` | host and platform limits                         | warning  |
+| `TranscodeFailures`                                                                                          | a transcode job failed in the last hour          | info     |
+
+They show on the uptime dashboard and at Prometheus's `/alerts`. They are not sent anywhere yet: Alertmanager with email (SES) is the next step.
+
+**Checks before shipping:** `bash scripts/ci/observability-check.sh` (needs `promtool`; CI installs it, checksum verified).
 
 ## Path to AWS and Grafana
 

@@ -18,6 +18,7 @@
       "portMappings": [
         {
           "containerPort": 80,
+          "hostPort": 80,
           "protocol": "tcp"
         }
       ],
@@ -71,7 +72,9 @@
       },
       "linuxParameters": {
         "initProcessEnabled": true
-      }
+      },
+      "systemControls": [],
+      "volumesFrom": []
     },
     {
       "name": "cloudflared",
@@ -101,9 +104,15 @@
       },
       "linuxParameters": {
         "capabilities": {
+          "add": [],
           "drop": ["ALL"]
         }
-      }
+      },
+      "environment": [],
+      "mountPoints": [],
+      "portMappings": [],
+      "systemControls": [],
+      "volumesFrom": []
     }
   ],
   "volumes": [

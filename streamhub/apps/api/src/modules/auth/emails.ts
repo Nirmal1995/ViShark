@@ -40,6 +40,7 @@ export function verificationEmail(
   webOrigin: string,
   token: string,
   ttlHours: number,
+  awaitingReview = false,
 ): MailMessage {
   return render(
     to,
@@ -47,6 +48,11 @@ export function verificationEmail(
     name,
     [
       `Please confirm your email address to finish creating your account. The link expires in ${ttlHours} hours.`,
+      ...(awaitingReview
+        ? [
+            'Once it is confirmed, a member of staff reviews your sign-up. We will email you when your courses are ready.',
+          ]
+        : []),
     ],
     { url: `${webOrigin}/verify-email#token=${token}`, label: 'Verify my email address' },
   );
@@ -129,6 +135,7 @@ export function recoveryCodesRegeneratedEmail(to: string, name: string): MailMes
 const ROLE_NAMES = {
   STUDENT: 'a student',
   TEACHER: 'a teacher',
+  SUPERVISOR: 'a supervisor',
   ADMIN: 'an administrator',
 } as const;
 
@@ -139,6 +146,7 @@ export function invitationEmail(
   webOrigin: string,
   token: string,
   ttlHours: number,
+  loginEmail?: string,
 ): MailMessage {
   return render(
     to,
@@ -146,8 +154,55 @@ export function invitationEmail(
     name,
     [
       `You have been invited to StreamHub as ${ROLE_NAMES[role]}. Choose a password to activate your account.`,
+      ...(loginEmail && loginEmail !== to
+        ? [`You will sign in with your school address, ${loginEmail}, not this one.`]
+        : []),
       `The link works once and expires in ${ttlHours} hours. If it expires, ask your administrator to send a new one.`,
     ],
     { url: `${webOrigin}/accept-invitation#token=${token}`, label: 'Choose my password' },
   );
+}
+
+export function signupApprovedEmail(
+  to: string,
+  name: string,
+  webOrigin: string,
+  courseTitles: string[],
+): MailMessage {
+  return render(
+    to,
+    'Your StreamHub sign-up is approved',
+    name,
+    [
+      'Your sign-up has been approved and your account is active.',
+      ...(courseTitles.length ? [`You are enrolled in: ${courseTitles.join(', ')}.`] : []),
+    ],
+    { url: `${webOrigin}/login`, label: 'Sign in' },
+  );
+}
+
+export function signupRejectedEmail(to: string, name: string, reason: string): MailMessage {
+  return render(to, 'Your StreamHub sign-up', name, [
+    'Your sign-up was not approved, and the account has been removed.',
+    ...(reason ? [`Reason given: ${reason}`] : []),
+    'You are welcome to sign up again or reply to the school if you think this is a mistake.',
+  ]);
+}
+
+export function teacherApplicationReceivedEmail(to: string, name: string): MailMessage {
+  return render(to, 'We received your application to teach', name, [
+    'Thank you for applying to teach on StreamHub. The principal reviews every application.',
+    'If it is approved, you will get an email here with a link to activate your school account. We never send passwords by email.',
+  ]);
+}
+
+export function teacherApplicationRejectedEmail(
+  to: string,
+  name: string,
+  reason: string,
+): MailMessage {
+  return render(to, 'Your application to teach on StreamHub', name, [
+    'Thank you for your interest. Your application was not successful this time.',
+    ...(reason ? [`Reason given: ${reason}`] : []),
+  ]);
 }

@@ -8,6 +8,8 @@ import { AuditLogModel } from '../modules/audit/audit.model.ts';
 import { CategoryModel } from '../modules/categories/category.model.ts';
 import { CourseModel } from '../modules/courses/course.model.ts';
 import { EnrolmentModel } from '../modules/courses/enrolment.model.ts';
+import { PackModel } from '../modules/courses/pack.model.ts';
+import { RegistrationModel } from '../modules/registrations/registration.model.ts';
 import { UserModel } from '../modules/users/user.model.ts';
 import { VideoModel } from '../modules/videos/video.model.ts';
 
@@ -27,6 +29,8 @@ export async function ensureIndexes(): Promise<void> {
     VideoModel.createIndexes(),
     CourseModel.createIndexes(),
     EnrolmentModel.createIndexes(),
+    PackModel.createIndexes(),
+    RegistrationModel.createIndexes(),
     AuditLogModel.createIndexes(),
   ]);
 }

@@ -11,6 +11,7 @@ import {
 import { Router } from 'express';
 import mongoose from 'mongoose';
 import { AppError, notFound } from '../../common/errors.ts';
+import { assertAddressFitsRole } from '../../common/staff-domain.ts';
 import { ok } from '../../common/http.ts';
 import { pageMeta, skipFor } from '../../common/pagination.ts';
 import { requireAuth, requirePermission } from '../../middleware/authenticate.ts';
@@ -28,7 +29,7 @@ export function toAdminUserDto(
   user: Pick<
     UserDocument,
     '_id' | 'email' | 'displayName' | 'role' | 'status' | 'lastLoginAt' | 'createdAt'
-  > & { mfa?: { enabledAt?: Date | null } | null },
+  > & { contactEmail?: string | null; mfa?: { enabledAt?: Date | null } | null },
 ): AdminUserDto {
   return {
     id: user._id.toString(),
@@ -36,6 +37,7 @@ export function toAdminUserDto(
     displayName: user.displayName,
     role: user.role,
     status: user.status,
+    contactEmail: user.contactEmail ?? null,
     mfaEnabled: Boolean(user.mfa?.enabledAt),
     lastLoginAt: user.lastLoginAt?.toISOString() ?? null,
     createdAt: user.createdAt.toISOString(),
@@ -47,7 +49,10 @@ export function toAdminUserDto(
  * change is audited. Administrators cannot change their own role or status,
  * so nobody can lock the last administrator out by accident.
  */
-export function adminUsersRouter(deps: { invitations: InvitationService }): Router {
+export function adminUsersRouter(deps: {
+  invitations: InvitationService;
+  staffDomain?: string | undefined;
+}): Router {
   const router = Router();
   const manage = [requireAuth, requirePermission('user:manage')];
 
@@ -63,7 +68,7 @@ export function adminUsersRouter(deps: { invitations: InvitationService }): Rout
     }
     const [users, total] = await Promise.all([
       UserModel.find(filter)
-        .select('email displayName role status lastLoginAt createdAt mfa.enabledAt')
+        .select('email contactEmail displayName role status lastLoginAt createdAt mfa.enabledAt')
         .sort({ createdAt: -1, _id: -1 })
         .skip(skipFor(query))
         .limit(query.pageSize)
@@ -114,6 +119,16 @@ export function adminUsersRouter(deps: { invitations: InvitationService }): Rout
       }
       const user = await UserModel.findById(params.id).select('+passwordHash').exec();
       if (!user) throw notFound();
+      if (user.status === 'PENDING') {
+        throw new AppError(
+          409,
+          'SIGNUP_PENDING',
+          'This sign-up is waiting for review: approve or reject it in the sign-up queue',
+        );
+      }
+      if (body.role && body.role !== user.role) {
+        assertAddressFitsRole(body.role, user.email, deps.staffDomain, 'role');
+      }
       if (body.status === 'ACTIVE' && user.status === 'INVITED') {
         throw new AppError(
           409,

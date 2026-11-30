@@ -6,7 +6,7 @@ import type { Logger } from 'pino';
 import { AppError } from '../../common/errors.ts';
 import { sendInBackground, type Mailer } from '../../infrastructure/mailer.ts';
 import { hit, serviceUnavailable, tooManyRequests } from '../../middleware/rate-limit.ts';
-import { UserModel } from '../users/user.model.ts';
+import { UserModel, inboxOf } from '../users/user.model.ts';
 import {
   mfaDisabledEmail,
   mfaEnabledEmail,
@@ -178,7 +178,7 @@ export function createMfaService(deps: {
     log.warn({ event: 'auth.mfa.recovery_used', userId, remaining }, 'recovery code used');
     sendInBackground(
       deps.mailer,
-      recoveryCodeUsedEmail(user.email, user.displayName, remaining),
+      recoveryCodeUsedEmail(inboxOf(user), user.displayName, remaining),
       log,
       'auth.email.mfa_recovery_used',
     );
@@ -252,7 +252,7 @@ export function createMfaService(deps: {
       log.info({ event: 'auth.mfa.enabled', userId }, 'mfa enabled');
       sendInBackground(
         deps.mailer,
-        mfaEnabledEmail(user.email, user.displayName),
+        mfaEnabledEmail(inboxOf(user), user.displayName),
         log,
         'auth.email.mfa_enabled',
       );
@@ -268,7 +268,7 @@ export function createMfaService(deps: {
       log.warn({ event: 'auth.mfa.disabled', userId }, 'mfa disabled');
       sendInBackground(
         deps.mailer,
-        mfaDisabledEmail(user.email, user.displayName),
+        mfaDisabledEmail(inboxOf(user), user.displayName),
         log,
         'auth.email.mfa_disabled',
       );
@@ -283,7 +283,7 @@ export function createMfaService(deps: {
       log.info({ event: 'auth.mfa.recovery_regenerated', userId }, 'recovery codes replaced');
       sendInBackground(
         deps.mailer,
-        recoveryCodesRegeneratedEmail(user.email, user.displayName),
+        recoveryCodesRegeneratedEmail(inboxOf(user), user.displayName),
         log,
         'auth.email.mfa_recovery_regenerated',
       );

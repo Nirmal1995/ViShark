@@ -7,6 +7,10 @@ import { Loading } from './components/ui.tsx';
 import { AccountPage } from './pages/AccountPage.tsx';
 import { AcceptInvitationPage } from './pages/AcceptInvitationPage.tsx';
 import { AdminUsersPage } from './pages/admin/AdminUsersPage.tsx';
+import { PacksPage } from './pages/admin/PacksPage.tsx';
+import { SignupsPage } from './pages/admin/SignupsPage.tsx';
+import { ApplyPage } from './pages/ApplyPage.tsx';
+import { RegisterPage } from './pages/RegisterPage.tsx';
 import { CoursePage } from './pages/CoursePage.tsx';
 import { CoursesPage } from './pages/CoursesPage.tsx';
 import { ForgotPasswordPage, ResetPasswordPage } from './pages/PasswordPages.tsx';
@@ -25,6 +29,15 @@ function RequireAuth({ children, permission }: { children: ReactNode; permission
   }
   if (permission && !can(permission)) return <NotFoundPage />;
   return children;
+}
+
+/** Home: courses for those who have them; supervisors start at the sign-up queue. */
+function Home() {
+  const { can } = useAuth();
+  if (!can('course:read') && can('registration:review')) {
+    return <Navigate to="/admin/sign-ups" replace />;
+  }
+  return <CoursesPage />;
 }
 
 /** Signed-out pages; a signed-in user goes to their courses instead. */
@@ -58,6 +71,24 @@ export function AppRoutes() {
         <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route path="/accept-invitation" element={<AcceptInvitationPage />} />
         <Route path="/verify-email" element={<VerifyEmailPage />} />
+        <Route
+          path="/apply"
+          element={
+            <AnonymousOnly>
+              <ApplyPage />
+            </AnonymousOnly>
+          }
+        />
+      </Route>
+      <Route element={<PublicLayout wide />}>
+        <Route
+          path="/register"
+          element={
+            <AnonymousOnly>
+              <RegisterPage />
+            </AnonymousOnly>
+          }
+        />
       </Route>
       <Route
         element={
@@ -66,7 +97,7 @@ export function AppRoutes() {
           </RequireAuth>
         }
       >
-        <Route index element={<CoursesPage />} />
+        <Route index element={<Home />} />
         <Route path="/courses/:courseId" element={<CoursePage />} />
         <Route path="/courses/:courseId/lessons/:lessonId" element={<LessonPage />} />
         <Route path="/account" element={<AccountPage />} />
@@ -75,6 +106,22 @@ export function AppRoutes() {
           element={
             <RequireAuth permission="user:manage">
               <AdminUsersPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/admin/sign-ups"
+          element={
+            <RequireAuth permission="registration:review">
+              <SignupsPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/admin/packs"
+          element={
+            <RequireAuth permission="course:manage">
+              <PacksPage />
             </RequireAuth>
           }
         />

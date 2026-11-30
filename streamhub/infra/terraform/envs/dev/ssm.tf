@@ -1,4 +1,6 @@
 # Settings the deploy hook reads from /streamhub/dev/ (runbook steps 10 to 14).
+# STAFF_EMAIL_DOMAIN: staff sign in with an address on it (ADR-053).
+# GRAFANA_ROOT_URL: Grafana's public address behind the tunnel (ADR-052).
 # Secrets the team creates by hand (MONGO_URL, SESSION_SECRET,
 # MFA_ENCRYPTION_KEY, REDIS_PASSWORD) are deliberately NOT here: Terraform
 # would copy them into its state.
@@ -15,6 +17,8 @@ locals {
     WEB_ORIGIN          = local.web_origin
     MAIL_TRANSPORT      = var.mail_transport
     MAIL_FROM           = "StreamHub <no-reply@${var.domain}>"
+    STAFF_EMAIL_DOMAIN  = var.domain
+    GRAFANA_ROOT_URL    = "https://grafana.${var.domain}"
   }
 }
 

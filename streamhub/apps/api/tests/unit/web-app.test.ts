@@ -51,6 +51,24 @@ describe('web app serving', () => {
     expect(csp).toContain("connect-src 'self' https://uploads.s3.eu-west-1.amazonaws.com");
     expect(csp).toContain("frame-ancestors 'none'");
     expect(csp).not.toContain('unsafe-inline');
+    expect(csp).toContain("frame-src 'none'");
+    expect(csp).not.toContain('challenges.cloudflare.com');
+  });
+
+  it('allows the Turnstile script and frame only when the bot check is on', async () => {
+    const logger = pino({ level: 'silent' });
+    const withTurnstile = createApp({
+      config: { API_BODY_LIMIT: '100kb', API_TRUST_PROXY_HOPS: 0, API_DOCS_ENABLED: false },
+      logger,
+      health: new HealthService([], logger),
+      webApp: webAppHandler({ dir, storageOrigins: [], turnstile: true }),
+      version: 'test',
+    });
+    const csp = String(
+      (await request(withTurnstile).get('/').expect(200)).headers['content-security-policy'],
+    );
+    expect(csp).toContain("script-src 'self' https://challenges.cloudflare.com");
+    expect(csp).toContain('frame-src https://challenges.cloudflare.com');
   });
 
   it('leaves /api and /health to the API, and missing files are 404', async () => {

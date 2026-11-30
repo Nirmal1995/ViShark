@@ -1,8 +1,9 @@
 import type { AcceptInvitationBody, InviteUserBody } from '@streamhub/contracts';
 import type { Logger } from 'pino';
 import { AppError, notFound } from '../../common/errors.ts';
+import { assertAddressFitsRole } from '../../common/staff-domain.ts';
 import { sendInBackground, type Mailer } from '../../infrastructure/mailer.ts';
-import { UserModel, type UserDocument } from '../users/user.model.ts';
+import { UserModel, type UserDocument, inboxOf } from '../users/user.model.ts';
 import { emailFingerprint, invalidToken } from './auth.service.ts';
 import { invitationEmail } from './emails.ts';
 import type { PasswordHasher } from './password.ts';
@@ -26,7 +27,7 @@ export function createInvitationService(deps: {
   tokens: TokenStore;
   mailer: Mailer;
   logger: Logger;
-  settings: { webOrigin: string; ttlHours: number };
+  settings: { webOrigin: string; ttlHours: number; staffDomain?: string | undefined };
 }) {
   const { hasher, tokens, settings } = deps;
   const log = deps.logger.child({ component: 'invitations' });
@@ -37,12 +38,13 @@ export function createInvitationService(deps: {
     sendInBackground(
       deps.mailer,
       invitationEmail(
-        user.email,
+        inboxOf(user),
         user.displayName,
         user.role,
         settings.webOrigin,
         token,
         settings.ttlHours,
+        user.email,
       ),
       log,
       'auth.email.invitation',
@@ -54,11 +56,14 @@ export function createInvitationService(deps: {
     async invite(input: InviteUserBody): Promise<UserDocument> {
       let user: UserDocument;
       try {
+        assertAddressFitsRole(input.role, input.email, settings.staffDomain);
         user = await UserModel.create({
           email: input.email,
           displayName: input.displayName,
           role: input.role,
           status: 'INVITED',
+          contactEmail:
+            input.contactEmail && input.contactEmail !== input.email ? input.contactEmail : null,
         });
       } catch (err) {
         if (!isDuplicateKeyError(err)) throw err;

@@ -1,20 +1,29 @@
 import type {
   AdminUserDto,
   AdminVideoDto,
+  ApproveRegistrationBody,
   CompleteUploadBody,
+  CreatePackBody,
   CourseDetailDto,
   CourseDto,
   CreateCourseBody,
   EnrolmentDto,
   InviteUserBody,
   LessonDto,
+  PackDto,
   PageMeta,
   PartUrlsDto,
+  PublicCatalogueDto,
+  RegisterBody,
+  RegistrationDto,
+  RegistrationOptionsDto,
   PlaybackDto,
   Role,
   SecondFactor,
   StartUploadBody,
+  TeacherApplicationBody,
   UpdateCourseBody,
+  UpdatePackBody,
   UpdateUserBody,
   UpdateVideoBody,
   UploadSessionDto,
@@ -52,6 +61,12 @@ export const auth = {
       expectAnonymous: true,
     }),
   logout: () => request<void>('/auth/logout', { method: 'POST', expectAnonymous: true }),
+  register: (body: Omit<RegisterBody, 'courseIds'> & { courseIds?: string[] }) =>
+    request<{ message: string }>('/auth/register', {
+      method: 'POST',
+      body,
+      expectAnonymous: true,
+    }),
   forgotPassword: (email: string) =>
     request<{ message: string }>('/auth/forgot-password', {
       method: 'POST',
@@ -159,4 +174,37 @@ export const adminUsers = {
     request<AdminUserDto>(`/admin/users/${id}`, { method: 'PATCH', body }),
   resendInvitation: (id: string) =>
     request<unknown>(`/admin/users/${id}/invitation`, { method: 'POST' }),
+};
+
+// Sign-up and review (ADR-053) ------------------------------------------------
+
+export const signup = {
+  options: () =>
+    request<RegistrationOptionsDto>('/registrations/options', { expectAnonymous: true }),
+  catalogue: () => request<PublicCatalogueDto>('/catalogue', { expectAnonymous: true }),
+  applyToTeach: (body: TeacherApplicationBody) =>
+    request<{ message: string }>('/teacher-applications', {
+      method: 'POST',
+      body,
+      expectAnonymous: true,
+    }),
+};
+
+export const registrations = {
+  list: (query: { kind: 'STUDENT' | 'TEACHER'; status: string; page?: number }) =>
+    page<RegistrationDto>('/admin/registrations', { pageSize: 50, ...query }),
+  approve: (id: string, body: ApproveRegistrationBody = {}) =>
+    request<{ message: string }>(`/admin/registrations/${id}/approve`, { method: 'POST', body }),
+  reject: (id: string, reason: string) =>
+    request<{ message: string }>(`/admin/registrations/${id}/reject`, {
+      method: 'POST',
+      body: { reason },
+    }),
+};
+
+export const packs = {
+  list: () => request<PackDto[]>('/admin/packs'),
+  create: (body: CreatePackBody) => request<PackDto>('/admin/packs', { method: 'POST', body }),
+  update: (id: string, body: UpdatePackBody) =>
+    request<PackDto>(`/admin/packs/${id}`, { method: 'PATCH', body }),
 };
