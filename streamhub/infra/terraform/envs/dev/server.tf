@@ -96,7 +96,7 @@ resource "aws_security_group" "worker" {
 
 resource "aws_instance" "dev" {
   ami                     = data.aws_ami.al2023.id
-  instance_type           = "t3.micro"
+  instance_type           = "t3.small" # 2 GB: the API plus Prometheus and Grafana (ADR-052)
   iam_instance_profile    = aws_iam_instance_profile.dev_server.name
   vpc_security_group_ids  = [aws_security_group.dev_server.id]
   disable_api_termination = true

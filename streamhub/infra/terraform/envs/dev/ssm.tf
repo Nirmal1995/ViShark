@@ -33,3 +33,18 @@ resource "aws_ssm_parameter" "app_tunnel_token" {
   type  = "SecureString"
   value = data.cloudflare_zero_trust_tunnel_cloudflared_token.this["app"].token
 }
+
+# Grafana's admin password (ADR-052): generated during apply and written only
+# to SSM (write-only argument), never to the Terraform state. The deploy hook
+# gives it to the Grafana container alone. Bump the version to rotate it.
+ephemeral "random_password" "grafana_admin" {
+  length  = 32
+  special = false
+}
+
+resource "aws_ssm_parameter" "grafana_admin_password" {
+  name             = "/streamhub/dev/GRAFANA_ADMIN_PASSWORD"
+  type             = "SecureString"
+  value_wo         = ephemeral.random_password.grafana_admin.result
+  value_wo_version = 1
+}
