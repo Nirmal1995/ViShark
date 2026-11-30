@@ -1,6 +1,12 @@
-# WordPress for <domain> (ADR-050): Fargate Spot (ARM) with a cloudflared
-# sidecar, files on EFS, MySQL on RDS. Nothing accepts inbound connections
-# from the internet; the tunnel connects out.
+# WordPress for <domain> (ADR-050, ADR-056): Fargate Spot (ARM) with a
+# cloudflared sidecar, uploads on EFS, MySQL on RDS. Nothing accepts inbound
+# connections from the internet; the tunnel connects out.
+#
+# Who owns what (ADR-056): Terraform owns the infrastructure (network, files,
+# database, roles, secrets, the service and how many tasks run). The deploy
+# workflow owns the task definition: it builds the WordPress image (core,
+# theme, plugins), registers a revision from
+# infra/aws/ecs/wordpress-task-definition.json and rolls the service onto it.
 
 resource "aws_cloudwatch_log_group" "wordpress" {
   name              = "/streamhub/dev/wordpress"
@@ -123,6 +129,28 @@ resource "aws_efs_access_point" "wordpress" {
   }
 }
 
+# Only uploads live on EFS since ADR-056; code comes from the image. The
+# access point above (core files from the stock image) is no longer mounted
+# and can be removed with an allow-destroy run once the new task is live.
+resource "aws_efs_access_point" "wordpress_uploads" {
+  file_system_id = aws_efs_file_system.wordpress.id
+  posix_user {
+    uid = 33
+    gid = 33
+  }
+  root_directory {
+    path = "/uploads"
+    creation_info {
+      owner_uid   = 33
+      owner_gid   = 33
+      permissions = "0755"
+    }
+  }
+  tags = {
+    Name = "streamhub-wordpress-uploads"
+  }
+}
+
 # Database --------------------------------------------------------------------
 
 # Generated during apply and written only to RDS and SSM (write-only
@@ -179,6 +207,59 @@ resource "aws_ssm_parameter" "wordpress_db_password" {
   value_wo_version = local.db_password_version
 }
 
+# Site secrets (ADR-056), generated like the database password: the first
+# administrator's password (read it in CloudShell to sign in) and the single
+# secret WordPress derives its eight keys and salts from. Bump the version
+# to rotate (a new salt signs everyone out).
+ephemeral "random_password" "wordpress_admin" {
+  length = 32
+}
+
+ephemeral "random_password" "wordpress_salt" {
+  length  = 64
+  special = false
+}
+
+locals {
+  wordpress_admin_password_version = 1
+  wordpress_salt_version           = 1
+}
+
+resource "aws_ssm_parameter" "wordpress_admin_password" {
+  name             = "/streamhub/dev/wordpress/ADMIN_PASSWORD"
+  type             = "SecureString"
+  value_wo         = ephemeral.random_password.wordpress_admin.result
+  value_wo_version = local.wordpress_admin_password_version
+}
+
+resource "aws_ssm_parameter" "wordpress_auth_salt" {
+  name             = "/streamhub/dev/wordpress/AUTH_SALT"
+  type             = "SecureString"
+  value_wo         = ephemeral.random_password.wordpress_salt.result
+  value_wo_version = local.wordpress_salt_version
+}
+
+# The first Access email is the administrator's address (not committed).
+resource "aws_ssm_parameter" "wordpress_admin_email" {
+  name  = "/streamhub/dev/wordpress/ADMIN_EMAIL"
+  type  = "SecureString"
+  value = var.access_emails[0]
+}
+
+# Not secret: what the deploy workflow fills into the task definition
+# template, so the IDs live in AWS and not in this public repository.
+resource "aws_ssm_parameter" "wordpress_deploy_config" {
+  name = "/streamhub/dev/wordpress/DEPLOY_CONFIG"
+  type = "String"
+  value = jsonencode({
+    efsId            = aws_efs_file_system.wordpress.id
+    efsAccessPointId = aws_efs_access_point.wordpress_uploads.id
+    dbHost           = aws_db_instance.wordpress.address
+    homeUrl          = "https://${var.domain}"
+    appUrl           = "https://app.${var.domain}"
+  })
+}
+
 resource "aws_ssm_parameter" "wordpress_tunnel_token" {
   name  = "/streamhub/dev/wordpress/TUNNEL_TOKEN"
   type  = "SecureString"
@@ -206,57 +287,30 @@ resource "aws_iam_role" "wordpress_task" {
 resource "aws_iam_role_policy" "wordpress_task" {
   name = "mount-files"
   role = aws_iam_role.wordpress_task.id
-  policy = jsonencode(jsondecode(replace(replace(replace(
+  policy = jsonencode(jsondecode(replace(replace(replace(replace(
     file("${local.aws_files}/iam/wordpress-task-role.permissions.json"),
     "<ACCOUNT_ID>", local.account_id),
     "<EFS_ID>", aws_efs_file_system.wordpress.id),
-  "<EFS_ACCESS_POINT_ID>", aws_efs_access_point.wordpress.id)))
+    "<EFS_ACCESS_POINT_ID>", aws_efs_access_point.wordpress.id),
+  "<EFS_UPLOADS_ACCESS_POINT_ID>", aws_efs_access_point.wordpress_uploads.id)))
 }
 
 # Task and service ----------------------------------------------------------
 
-locals {
-  # Same file as the manual runbook, placeholders filled in.
-  wordpress_task = jsondecode(replace(replace(replace(replace(
-    file("${local.aws_files}/ecs/wordpress-task-definition.json"),
-    "<ACCOUNT_ID>", local.account_id),
-    "<EFS_ID>", aws_efs_file_system.wordpress.id),
-    "<EFS_ACCESS_POINT_ID>", aws_efs_access_point.wordpress.id),
-  "<RDS_ENDPOINT>", aws_db_instance.wordpress.address))
-}
-
-resource "aws_ecs_task_definition" "wordpress" {
-  family                   = local.wordpress_task.family
-  task_role_arn            = aws_iam_role.wordpress_task.arn
-  execution_role_arn       = aws_iam_role.wordpress_execution.arn
-  network_mode             = "awsvpc"
-  requires_compatibilities = ["FARGATE"]
-  cpu                      = local.wordpress_task.cpu
-  memory                   = local.wordpress_task.memory
-  container_definitions    = jsonencode(local.wordpress_task.containerDefinitions)
-
-  runtime_platform {
-    operating_system_family = "LINUX"
-    cpu_architecture        = "ARM64"
-  }
-
-  volume {
-    name = "wordpress"
-    efs_volume_configuration {
-      file_system_id     = aws_efs_file_system.wordpress.id
-      transit_encryption = "ENABLED"
-      authorization_config {
-        access_point_id = aws_efs_access_point.wordpress.id
-        iam             = "ENABLED"
-      }
-    }
+# The task definition moved to the deploy workflow (ADR-056). Terraform
+# forgets the revision it registered without deregistering it, so the running
+# task is not touched by this change.
+removed {
+  from = aws_ecs_task_definition.wordpress
+  lifecycle {
+    destroy = false
   }
 }
 
 resource "aws_ecs_service" "wordpress" {
   name            = "streamhub-wordpress"
   cluster         = aws_ecs_cluster.dev.id
-  task_definition = aws_ecs_task_definition.wordpress.arn
+  task_definition = "streamhub-wordpress"
   desired_count   = var.wordpress_enabled ? 1 : 0
 
   capacity_provider_strategy {
@@ -275,11 +329,21 @@ resource "aws_ecs_service" "wordpress" {
     rollback = true
   }
 
+  # task_definition names the family: its latest revision if the service is
+  # ever created again. After that the deploy workflow moves the service to
+  # each new revision, so Terraform leaves the field alone.
+  lifecycle {
+    ignore_changes = [task_definition]
+  }
+
   depends_on = [
     aws_efs_mount_target.wordpress,
     aws_iam_role_policy.wordpress_execution,
     aws_iam_role_policy.wordpress_task,
     aws_ssm_parameter.wordpress_db_password,
     aws_ssm_parameter.wordpress_tunnel_token,
+    aws_ssm_parameter.wordpress_admin_password,
+    aws_ssm_parameter.wordpress_auth_salt,
+    aws_ssm_parameter.wordpress_admin_email,
   ]
 }

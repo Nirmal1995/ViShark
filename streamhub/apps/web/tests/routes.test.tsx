@@ -60,7 +60,7 @@ describe('routes', () => {
     expect(await screen.findByRole('heading', { name: 'Two-step verification' })).toBeTruthy();
   });
 
-  it('shows a student their courses, without administration links', async () => {
+  it('shows a student their week and subjects, without administration links', async () => {
     api({
       '/auth/session': { data: { authenticated: true, user: student, csrfToken: 't' } },
       '/courses': {
@@ -80,10 +80,28 @@ describe('routes', () => {
         ],
         meta: { page: 1, pageSize: 50, total: 1, totalPages: 1 },
       },
+      '/users/me/agenda': {
+        data: [
+          {
+            assignmentId: 'a1',
+            courseId: 'c1',
+            courseTitle: 'Leaving Cert Biology',
+            title: 'Photosynthesis essay',
+            dueAt: new Date().toISOString(),
+            status: 'PUBLISHED',
+            state: 'MISSING',
+            toGrade: null,
+          },
+        ],
+      },
+      '/users/me/history': { data: [], meta: { page: 1, pageSize: 4, total: 0, totalPages: 0 } },
     });
     renderAt('/');
-    expect(await screen.findByText('Leaving Cert Biology')).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'My courses' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'This week' })).toBeTruthy();
+    expect(await screen.findByText('Photosynthesis essay')).toBeTruthy();
+    expect(screen.getByText(/Not handed in/)).toBeTruthy();
+    expect(await screen.findByText('Leaving Cert Biology', { selector: 'strong' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Your subjects' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'People' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'New course' })).toBeNull();
   });

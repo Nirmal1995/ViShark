@@ -21,7 +21,8 @@
       ],
       "Resource": [
         "arn:aws:ecr:eu-west-1:<ACCOUNT_ID>:repository/streamhub-api",
-        "arn:aws:ecr:eu-west-1:<ACCOUNT_ID>:repository/streamhub-worker"
+        "arn:aws:ecr:eu-west-1:<ACCOUNT_ID>:repository/streamhub-worker",
+        "arn:aws:ecr:eu-west-1:<ACCOUNT_ID>:repository/streamhub-wordpress"
       ]
     },
     {
@@ -54,30 +55,44 @@
       "Resource": "arn:aws:codedeploy:eu-west-1:<ACCOUNT_ID>:application:streamhub"
     },
     {
-      "Sid": "ReadWorkerTaskDefinition",
+      "Sid": "ReadTaskDefinitions",
       "Effect": "Allow",
       "Action": "ecs:DescribeTaskDefinition",
       "Resource": "*"
     },
     {
-      "Sid": "RegisterWorkerRevisions",
+      "Sid": "RegisterTaskRevisions",
       "Effect": "Allow",
       "Action": "ecs:RegisterTaskDefinition",
       "Resource": "*"
     },
     {
-      "Sid": "HandWorkerRolesToEcsOnly",
+      "Sid": "HandTaskRolesToEcsOnly",
       "Effect": "Allow",
       "Action": "iam:PassRole",
       "Resource": [
         "arn:aws:iam::<ACCOUNT_ID>:role/streamhub-worker-task",
-        "arn:aws:iam::<ACCOUNT_ID>:role/streamhub-worker-execution"
+        "arn:aws:iam::<ACCOUNT_ID>:role/streamhub-worker-execution",
+        "arn:aws:iam::<ACCOUNT_ID>:role/streamhub-wordpress-task",
+        "arn:aws:iam::<ACCOUNT_ID>:role/streamhub-wordpress-execution"
       ],
       "Condition": {
         "StringEquals": {
           "iam:PassedToService": "ecs-tasks.amazonaws.com"
         }
       }
+    },
+    {
+      "Sid": "RollOutWordPressServiceOnly",
+      "Effect": "Allow",
+      "Action": ["ecs:UpdateService", "ecs:DescribeServices"],
+      "Resource": "arn:aws:ecs:eu-west-1:<ACCOUNT_ID>:service/streamhub-dev/streamhub-wordpress"
+    },
+    {
+      "Sid": "ReadWordPressDeployConfigOnly",
+      "Effect": "Allow",
+      "Action": "ssm:GetParameter",
+      "Resource": "arn:aws:ssm:eu-west-1:<ACCOUNT_ID>:parameter/streamhub/dev/wordpress/DEPLOY_CONFIG"
     }
   ]
 }

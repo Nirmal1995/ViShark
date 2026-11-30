@@ -13,6 +13,7 @@ import { SignupsPage } from './pages/admin/SignupsPage.tsx';
 import { ApplyPage } from './pages/ApplyPage.tsx';
 import { RegisterPage } from './pages/RegisterPage.tsx';
 import { CoursePage } from './pages/CoursePage.tsx';
+import { HomePage } from './pages/HomePage.tsx';
 import { CoursesPage } from './pages/CoursesPage.tsx';
 import { ForgotPasswordPage, ResetPasswordPage } from './pages/PasswordPages.tsx';
 import { LessonPage } from './pages/LessonPage.tsx';
@@ -38,7 +39,7 @@ function Home() {
   if (!can('course:read') && can('registration:review')) {
     return <Navigate to="/admin/sign-ups" replace />;
   }
-  return <CoursesPage />;
+  return <HomePage />;
 }
 
 /** Signed-out pages; a signed-in user goes to their courses instead. */
@@ -99,6 +100,7 @@ export function AppRoutes() {
         }
       >
         <Route index element={<Home />} />
+        <Route path="/courses" element={<CoursesPage />} />
         <Route path="/courses/:courseId" element={<CoursePage />} />
         <Route path="/courses/:courseId/lessons/:lessonId" element={<LessonPage />} />
         <Route path="/courses/:courseId/assignments/:assignmentId" element={<AssignmentPage />} />

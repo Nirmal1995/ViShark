@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type {
+  AgendaItemDto,
   AssignmentDto,
   CourseworkFileDto,
   CreateAssignmentBody,
@@ -16,6 +17,7 @@ import { COURSEWORK_MAX_FILES } from '@streamhub/contracts';
 import mongoose, { Types } from 'mongoose';
 import type { Logger } from 'pino';
 import { AppError, forbidden, invalidField, notFound } from '../../common/errors.ts';
+import { can } from '@streamhub/shared';
 import type { Mailer, MailMessage } from '../../infrastructure/mailer.ts';
 import type { ObjectStorage } from '../../infrastructure/storage.ts';
 import type { AuthenticatedUser } from '../../middleware/authenticate.ts';
@@ -302,6 +304,88 @@ export function createCourseworkService(deps: {
   }
 
   return {
+    /**
+     * Assignments due between from and to across the viewer's courses: the
+     * ones they teach (with work waiting to be graded) and the ones they are
+     * enrolled in (with their own state). At most 31 days.
+     */
+    async agenda(viewer: Viewer, from: Date, to: Date): Promise<AgendaItemDto[]> {
+      if (to <= from || to.getTime() - from.getTime() > 31 * 86_400_000) {
+        throw invalidField('to', 'must be after from and at most 31 days later');
+      }
+      const admin = isAdministrator(viewer);
+      const [taught, enrolled] = await Promise.all([
+        admin || can(viewer.role, 'lesson:manage-own')
+          ? CourseModel.find({ status: 'ACTIVE', ...(admin ? {} : { teacherIds: viewer._id }) })
+              .select('title')
+              .lean()
+          : [],
+        EnrolmentModel.find({ userId: viewer._id }).distinct('courseId'),
+      ]);
+      const taughtIds = new Set(taught.map((c) => c._id.toString()));
+      const studentCourses = enrolled.length
+        ? await CourseModel.find({ _id: idsIn(enrolled), status: 'ACTIVE' })
+            .select('title')
+            .lean()
+        : [];
+      const titleOf = new Map(
+        [...taught, ...studentCourses].map((c) => [c._id.toString(), c.title]),
+      );
+      const studentIds = studentCourses
+        .map((c) => c._id)
+        .filter((id) => !taughtIds.has(id.toString()));
+      const window = mongoose.trusted({ $gte: from, $lte: to });
+      const [teaching, studying] = await Promise.all([
+        taught.length
+          ? AssignmentModel.find({ courseId: idsIn(taught.map((c) => c._id)), dueAt: window })
+              .sort({ dueAt: 1 })
+              .limit(200)
+              .lean<Assignment[]>()
+          : [],
+        studentIds.length
+          ? AssignmentModel.find({
+              courseId: idsIn(studentIds),
+              status: idsIn(['PUBLISHED', 'CLOSED']),
+              dueAt: window,
+            })
+              .sort({ dueAt: 1 })
+              .limit(200)
+              .lean<Assignment[]>()
+          : [],
+      ]);
+      const [ungraded, mine] = await Promise.all([
+        teaching.length
+          ? SubmissionModel.aggregate<{ _id: Types.ObjectId; count: number }>([
+              {
+                $match: { assignmentId: { $in: teaching.map((a) => a._id) }, gradedAt: null },
+              },
+              { $group: { _id: '$assignmentId', count: { $sum: 1 } } },
+            ])
+          : [],
+        studying.length
+          ? SubmissionModel.find({
+              assignmentId: idsIn(studying.map((a) => a._id)),
+              studentId: viewer._id,
+            }).lean<Submission[]>()
+          : [],
+      ]);
+      const ungradedBy = new Map(ungraded.map((u) => [u._id.toString(), u.count]));
+      const mineBy = new Map(mine.map((s) => [s.assignmentId.toString(), s]));
+      const item = (a: Assignment, teacher: boolean): AgendaItemDto => ({
+        assignmentId: a._id.toString(),
+        courseId: a.courseId.toString(),
+        courseTitle: titleOf.get(a.courseId.toString()) ?? '',
+        title: a.title,
+        dueAt: a.dueAt.toISOString(),
+        status: a.status,
+        state: teacher ? null : stateOf(a, mineBy.get(a._id.toString()) ?? null),
+        toGrade: teacher ? (ungradedBy.get(a._id.toString()) ?? 0) : null,
+      });
+      return [...teaching.map((a) => item(a, true)), ...studying.map((a) => item(a, false))].sort(
+        (x, y) => x.dueAt.localeCompare(y.dueAt),
+      );
+    },
+
     async listForCourse(viewer: Viewer, courseId: string): Promise<AssignmentDto[]> {
       const access = await accessTo(viewer, courseId);
       if (!access.manager && !access.student) throw notFound();

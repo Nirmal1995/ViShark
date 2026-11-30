@@ -36,7 +36,7 @@ export function CoursePage() {
   return (
     <section>
       <p className="crumbs">
-        <Link to="/">{can('course:manage') ? 'Courses' : 'My courses'}</Link>
+        <Link to="/courses">{can('course:manage') ? 'Courses' : 'My courses'}</Link>
       </p>
       <div className="page-head">
         <div>

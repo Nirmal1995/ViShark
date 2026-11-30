@@ -1,7 +1,7 @@
 # Cloudflare: the zone, two tunnels, DNS and Access (ADR-050).
 #
 #   app.<domain>          -> tunnel "streamhub-app"       -> http://api:4000 (dev server)
-#   <domain>, www.<domain> -> tunnel "streamhub-wordpress" -> http://localhost:80 (ECS task)
+#   <domain>, www.<domain> -> tunnel "streamhub-wordpress" -> http://localhost:8080 (ECS task)
 
 # Created here, unless the domain was already added to Cloudflare by hand:
 # then TF_VAR_cloudflare_zone_id points at it and Terraform only uses it.
@@ -49,8 +49,9 @@ locals {
     wordpress = {
       name = "streamhub-wordpress"
       routes = {
-        (var.domain)        = "http://localhost:80"
-        "www.${var.domain}" = "http://localhost:80"
+        # Apache runs as a non-root user on 8080 (ADR-056).
+        (var.domain)        = "http://localhost:8080"
+        "www.${var.domain}" = "http://localhost:8080"
       }
     }
   }
@@ -126,4 +127,78 @@ resource "cloudflare_zero_trust_access_application" "this" {
     id         = cloudflare_zero_trust_access_policy.owners[0].id
     precedence = 1
   }]
+}
+
+# Edge rules for the WordPress site (ADR-056) --------------------------------
+#
+# The Cloudflare API token needs two more zone permissions for these:
+# Zone > Zone WAF: Edit and Zone > Cache Rules: Edit.
+
+locals {
+  wordpress_hosts = "{\"${var.domain}\" \"www.${var.domain}\"}"
+}
+
+# Custom firewall rules (the free plan allows five).
+resource "cloudflare_ruleset" "wordpress_firewall" {
+  zone_id     = local.zone_id
+  name        = "StreamHub WordPress firewall"
+  description = "Blocks WordPress paths that attacks use and the site does not"
+  kind        = "zone"
+  phase       = "http_request_firewall_custom"
+  rules = [
+    {
+      ref         = "wordpress_block_xmlrpc"
+      description = "XML-RPC: unused, and the usual target of password guessing"
+      expression  = "(http.host in ${local.wordpress_hosts} and http.request.uri.path eq \"/xmlrpc.php\")"
+      action      = "block"
+      enabled     = true
+    },
+    {
+      ref         = "wordpress_block_php_in_uploads"
+      description = "Never run a script from the uploads folder"
+      expression  = "(http.host in ${local.wordpress_hosts} and starts_with(http.request.uri.path, \"/wp-content/uploads/\") and ends_with(lower(http.request.uri.path), \".php\"))"
+      action      = "block"
+      enabled     = true
+    },
+  ]
+}
+
+# Cache the public pages at the edge for visitors who are not signed in, so
+# most requests never reach the one Fargate task. Five minutes, so an edit
+# shows up quickly without a purge.
+resource "cloudflare_ruleset" "wordpress_cache" {
+  zone_id     = local.zone_id
+  name        = "StreamHub WordPress cache"
+  description = "Edge cache for anonymous WordPress pages"
+  kind        = "zone"
+  phase       = "http_request_cache_settings"
+  rules = [
+    {
+      ref         = "wordpress_cache_anonymous_pages"
+      description = "Public pages, not the admin, login, REST API, previews or signed-in visitors"
+      expression = join(" and ", [
+        "(http.host in ${local.wordpress_hosts})",
+        "not starts_with(http.request.uri.path, \"/wp-admin\")",
+        "not starts_with(http.request.uri.path, \"/wp-json\")",
+        "http.request.uri.path ne \"/wp-login.php\"",
+        "http.request.uri.path ne \"/wp-cron.php\"",
+        "not http.request.uri.query contains \"preview=\"",
+        "not http.cookie contains \"wordpress_logged_in_\"",
+        "not http.cookie contains \"wp-postpass_\"",
+        "not http.cookie contains \"comment_author_\"",
+      ])
+      action  = "set_cache_settings"
+      enabled = true
+      action_parameters = {
+        cache = true
+        edge_ttl = {
+          mode    = "override_origin"
+          default = 300
+        }
+        browser_ttl = {
+          mode = "respect_origin"
+        }
+      }
+    },
+  ]
 }

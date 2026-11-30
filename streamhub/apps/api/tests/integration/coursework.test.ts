@@ -280,3 +280,59 @@ describe('submissions and grading', () => {
     expect((await call(outsider, 'get', `/coursework-files/${sheet}/download`)).status).toBe(404);
   });
 });
+
+describe('the week agenda', () => {
+  it('students see published work due in the window with their state; teachers see work to grade', async () => {
+    const { teacher, id } = await setUp(2 * 86_400_000);
+    const draft = await call(teacher, 'post', `/courses/${courseId}/assignments`).send({
+      title: 'Not yet',
+      dueAt: new Date(Date.now() + 86_400_000).toISOString(),
+    });
+    const later = await call(teacher, 'post', `/courses/${courseId}/assignments`).send({
+      title: 'Next month',
+      dueAt: new Date(Date.now() + 40 * 86_400_000).toISOString(),
+    });
+    await call(teacher, 'patch', `/assignments/${id}`).send({ status: 'PUBLISHED' });
+    await call(teacher, 'patch', `/assignments/${later.body.data.id}`).send({
+      status: 'PUBLISHED',
+    });
+    const ann = await login(app, 'ann@mail.test');
+    const annsWork = await upload(ann, id, PDF);
+    await call(ann, 'put', `/assignments/${id}/submission`).send({ fileIds: [annsWork] });
+
+    const from = new Date().toISOString();
+    const to = new Date(Date.now() + 7 * 86_400_000).toISOString();
+    const week = `/users/me/agenda?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
+    const mine = await call(ann, 'get', week);
+    expect(mine.status).toBe(200);
+    expect(mine.body.data).toEqual([
+      expect.objectContaining({ assignmentId: id, state: 'SUBMITTED', toGrade: null }),
+    ]);
+    const bob = await login(app, 'bob@mail.test');
+    expect((await call(bob, 'get', week)).body.data[0]).toMatchObject({ state: 'MISSING' });
+
+    const theirs = await call(teacher, 'get', week);
+    expect(theirs.body.data.map((i: { title: string }) => i.title)).toEqual([
+      'Not yet',
+      'Essay on photosynthesis',
+    ]);
+    expect(theirs.body.data[1]).toMatchObject({ toGrade: 1, state: null });
+    expect(theirs.body.data[0]).toMatchObject({
+      assignmentId: draft.body.data.id,
+      status: 'DRAFT',
+    });
+
+    const outsider = await login(app, 'out@mail.test');
+    expect((await call(outsider, 'get', week)).body.data).toEqual([]);
+    const tooLong = new Date(Date.now() + 60 * 86_400_000).toISOString();
+    expect(
+      (
+        await call(
+          ann,
+          'get',
+          `/users/me/agenda?from=${encodeURIComponent(from)}&to=${encodeURIComponent(tooLong)}`,
+        )
+      ).status,
+    ).toBe(400);
+  });
+});

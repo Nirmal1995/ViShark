@@ -47,7 +47,8 @@ summary() {
     "| create | \([$c[] | select(.change.actions == ["create"])] | length) |\n" +
     "| update | \([$c[] | select(.change.actions == ["update"])] | length) |\n" +
     "| replace | \([$c[] | select(.change.actions | contains(["delete","create"]))] | length) |\n" +
-    "| delete | \([$c[] | select(.change.actions == ["delete"])] | length) |"
+    "| delete | \([$c[] | select(.change.actions == ["delete"])] | length) |\n" +
+    "| forget (kept in AWS) | \([$c[] | select(.change.actions == ["forget"])] | length) |"
   ' .logs/terraform-plan.json
 }
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then

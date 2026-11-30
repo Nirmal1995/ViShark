@@ -5,7 +5,8 @@
 #
 #   bash scripts/ci/install-tools.sh <install-dir>
 #
-# Linux x86_64 only (GitHub-hosted runners, the Jenkins host).
+# Linux x86_64 (GitHub-hosted runners, the Jenkins host) and ARM64 (the
+# WordPress image job's ARM runner, ADR-056).
 # shellcheck source=../lib/common.sh
 source "$(dirname "$0")/../lib/common.sh"
 # shellcheck source=versions.sh
@@ -29,9 +30,23 @@ fetch() { # url, expected sha256, path of the binary inside the archive
   ok "$bin installed (checksum verified)"
 }
 
-fetch "https://github.com/gitleaks/gitleaks/releases/download/v${CI_GITLEAKS_VERSION}/gitleaks_${CI_GITLEAKS_VERSION}_linux_x64.tar.gz" \
-  "$CI_GITLEAKS_SHA256" gitleaks
-fetch "https://github.com/aquasecurity/trivy/releases/download/v${CI_TRIVY_VERSION}/trivy_${CI_TRIVY_VERSION}_Linux-64bit.tar.gz" \
-  "$CI_TRIVY_SHA256" trivy
-fetch "https://github.com/prometheus/prometheus/releases/download/v${CI_PROMETHEUS_VERSION}/prometheus-${CI_PROMETHEUS_VERSION}.linux-amd64.tar.gz" \
-  "$CI_PROMETHEUS_SHA256" "prometheus-${CI_PROMETHEUS_VERSION}.linux-amd64/promtool"
+case "$(uname -m)" in
+  x86_64)
+    gitleaks_arch=x64 gitleaks_sha="$CI_GITLEAKS_SHA256"
+    trivy_arch=64bit trivy_sha="$CI_TRIVY_SHA256"
+    prom_arch=amd64 prom_sha="$CI_PROMETHEUS_SHA256"
+    ;;
+  aarch64 | arm64)
+    gitleaks_arch=arm64 gitleaks_sha="$CI_GITLEAKS_SHA256_ARM64"
+    trivy_arch=ARM64 trivy_sha="$CI_TRIVY_SHA256_ARM64"
+    prom_arch=arm64 prom_sha="$CI_PROMETHEUS_SHA256_ARM64"
+    ;;
+  *) die "unsupported CPU architecture: $(uname -m)" ;;
+esac
+
+fetch "https://github.com/gitleaks/gitleaks/releases/download/v${CI_GITLEAKS_VERSION}/gitleaks_${CI_GITLEAKS_VERSION}_linux_${gitleaks_arch}.tar.gz" \
+  "$gitleaks_sha" gitleaks
+fetch "https://github.com/aquasecurity/trivy/releases/download/v${CI_TRIVY_VERSION}/trivy_${CI_TRIVY_VERSION}_Linux-${trivy_arch}.tar.gz" \
+  "$trivy_sha" trivy
+fetch "https://github.com/prometheus/prometheus/releases/download/v${CI_PROMETHEUS_VERSION}/prometheus-${CI_PROMETHEUS_VERSION}.linux-${prom_arch}.tar.gz" \
+  "$prom_sha" "prometheus-${CI_PROMETHEUS_VERSION}.linux-${prom_arch}/promtool"

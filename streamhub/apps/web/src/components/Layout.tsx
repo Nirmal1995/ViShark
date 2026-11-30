@@ -23,9 +23,12 @@ export function AppLayout() {
         </NavLink>
         <nav aria-label="Main">
           {can('course:read') ? (
-            <NavLink to="/" end>
-              {can('course:manage') ? 'Courses' : 'My courses'}
-            </NavLink>
+            <>
+              <NavLink to="/" end>
+                Home
+              </NavLink>
+              <NavLink to="/courses">{can('course:manage') ? 'Courses' : 'My courses'}</NavLink>
+            </>
           ) : null}
           {can('registration:review') ? <NavLink to="/admin/sign-ups">Sign-ups</NavLink> : null}
           {can('course:manage') ? <NavLink to="/admin/packs">Packs</NavLink> : null}

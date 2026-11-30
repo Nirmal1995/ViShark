@@ -1,7 +1,9 @@
 import type {
   AdminUserDto,
   AdminVideoDto,
+  AgendaItemDto,
   ApproveRegistrationBody,
+  HistoryEntryDto,
   AssignmentDto,
   CreateAssignmentBody,
   DownloadDto,
@@ -221,6 +223,10 @@ export const packs = {
 // Coursework (ADR-054) ----------------------------------------------------------
 
 export const coursework = {
+  agenda: (from: Date, to: Date) =>
+    request<AgendaItemDto[]>('/users/me/agenda', {
+      query: { from: from.toISOString(), to: to.toISOString() },
+    }),
   list: (courseId: string) => request<AssignmentDto[]>(`/courses/${courseId}/assignments`),
   create: (
     courseId: string,
@@ -242,4 +248,8 @@ export const coursework = {
   grade: (submissionId: string, body: GradeBody) =>
     request<SubmissionDto>(`/submissions/${submissionId}/grade`, { method: 'PUT', body }),
   download: (fileId: string) => request<DownloadDto>(`/coursework-files/${fileId}/download`),
+};
+
+export const library = {
+  history: (pageSize = 6) => page<HistoryEntryDto>('/users/me/history', { pageSize }),
 };

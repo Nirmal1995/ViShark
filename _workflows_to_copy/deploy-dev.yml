@@ -1,0 +1,205 @@
+# Continuous delivery to the dev environment.
+#
+# Every push to main (a merged pull request) runs the full CI, then deploys
+# the exact image CI tested:
+#
+#   CI (checks, image) ──► deploy job
+#                            ├─ assumes an AWS IAM role through OIDC (no stored keys)
+#                            ├─ pushes the tested image to Amazon ECR
+#                            └─ starts a CodeDeploy deployment to the dev EC2 server,
+#                               which runs migrations, starts the new version,
+#                               checks /health/ready and rolls back if it fails
+#                        ──► wordpress job (ADR-056), when the site changed
+#                            ├─ pushes the tested WordPress image to ECR
+#                            └─ registers a task definition revision and rolls
+#                               the ECS service onto it (circuit breaker rollback)
+#
+# Settings are GitHub repository variables (Settings > Secrets and variables >
+# Actions > Variables). None of them is secret, and no AWS key is stored in
+# GitHub. Setup: streamhub/docs/operations/cicd-github-actions.md.
+name: Deploy (dev)
+
+on:
+  push:
+    branches: [main]
+  # Redeploy main by hand (for example after recreating the server).
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # One deployment at a time; a newer push waits instead of cancelling a
+  # deployment halfway through.
+  group: deploy-dev
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+    with:
+      publish-image: true
+
+  deploy:
+    name: Deploy to dev
+    needs: ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      # Lets this job (and only this job) request a GitHub OIDC token, which
+      # AWS exchanges for short-lived credentials of the deploy role.
+      id-token: write
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+      DEPLOY_BUCKET: ${{ vars.DEPLOY_BUCKET }}
+      CODEDEPLOY_APPLICATION: ${{ vars.CODEDEPLOY_APPLICATION }}
+      CODEDEPLOY_GROUP: ${{ vars.CODEDEPLOY_GROUP }}
+      # Worker on ECS Fargate (runbook step 11). Empty until it exists: the
+      # worker steps below are skipped and the API deploys as before.
+      WORKER_ECR_REPOSITORY: ${{ vars.WORKER_ECR_REPOSITORY }}
+      WORKER_TASK_FAMILY: ${{ vars.WORKER_TASK_FAMILY }}
+      # Not used by any step. Referencing the secret makes the runner mask the
+      # account ID in every log line of this job, from the first step header
+      # on (the repository and its logs are public).
+      MASK_AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: streamhub
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the tested image
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: api-image
+          path: ${{ runner.temp }}/image
+
+      - name: Assume the deploy role (OIDC)
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-session-name: streamhub-deploy-${{ github.run_id }}
+          aws-region: ${{ vars.AWS_REGION }}
+          # Shorter than the 1 hour default: a deployment takes minutes.
+          role-duration-seconds: 1800
+          # The repository is public, so are its logs: show the account ID as ***.
+          mask-aws-account-id: true
+
+      - name: Push the image to ECR
+        id: publish
+        run: bash scripts/cd/publish-image.sh "$RUNNER_TEMP/image/api.tar.gz"
+
+      - name: Push the worker image to ECR
+        if: vars.WORKER_TASK_FAMILY != ''
+        id: publish-worker
+        env:
+          ECR_REPOSITORY: ${{ vars.WORKER_ECR_REPOSITORY }}
+        run: bash scripts/cd/publish-image.sh "$RUNNER_TEMP/image/worker.tar.gz"
+
+      - name: Register the worker task definition (new image)
+        if: vars.WORKER_TASK_FAMILY != ''
+        env:
+          IMAGE_URI: ${{ steps.publish-worker.outputs.image-uri }}
+        run: bash scripts/cd/register-worker.sh
+
+      - name: Deploy with CodeDeploy and wait for the health check
+        env:
+          IMAGE_URI: ${{ steps.publish.outputs.image-uri }}
+        run: bash scripts/cd/deploy-dev.sh
+
+      - name: Upload deployment logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: deploy-logs
+          path: streamhub/.logs/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # The public site (ADR-056). Its own job, so a WordPress problem never holds
+  # up the app. Runs when the repository variable WORDPRESS_DEPLOY is "true"
+  # (set it once Terraform has created the ECR repository and the SSM
+  # parameters), and only when the site changed since the last push or on a
+  # manual run.
+  wordpress:
+    name: Deploy WordPress
+    needs: ci
+    if: vars.WORDPRESS_DEPLOY == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      ECR_REPOSITORY: streamhub-wordpress
+      MASK_AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: streamhub
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # History, to see whether this push changed the site.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Did the site change?
+        id: changes
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          paths=(wordpress infra/aws/ecs/wordpress-task-definition.json scripts/cd/deploy-wordpress.sh)
+          if [ "$GITHUB_EVENT_NAME" != "push" ] || ! git cat-file -e "${BEFORE:-0000000}^{commit}" 2>/dev/null; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"; echo "manual run or unknown previous commit: deploying"
+          elif git diff --quiet "$BEFORE" "$GITHUB_SHA" -- "${paths[@]}"; then
+            echo "deploy=false" >> "$GITHUB_OUTPUT"; echo "no change to the site since $BEFORE: nothing to deploy"
+          else
+            echo "deploy=true" >> "$GITHUB_OUTPUT"; git diff --stat "$BEFORE" "$GITHUB_SHA" -- "${paths[@]}"
+          fi
+
+      - name: Download the tested image
+        if: steps.changes.outputs.deploy == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: wordpress-image
+          path: ${{ runner.temp }}/image
+
+      - name: Assume the deploy role (OIDC)
+        if: steps.changes.outputs.deploy == 'true'
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-session-name: streamhub-wordpress-${{ github.run_id }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-duration-seconds: 1800
+          mask-aws-account-id: true
+
+      - name: Push the image to ECR
+        if: steps.changes.outputs.deploy == 'true'
+        id: publish
+        run: bash scripts/cd/publish-image.sh "$RUNNER_TEMP/image/wordpress.tar.gz"
+
+      - name: Register the task definition and roll out the service
+        if: steps.changes.outputs.deploy == 'true'
+        env:
+          IMAGE_URI: ${{ steps.publish.outputs.image-uri }}
+        run: bash scripts/cd/deploy-wordpress.sh
+
+      - name: Upload deployment logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: deploy-logs-wordpress
+          path: streamhub/.logs/
+          retention-days: 14
+          if-no-files-found: ignore
