@@ -712,6 +712,7 @@ The app has a distinct, readable look built around how students already organise
 3. WordPress's default font sizes overrode the theme's (same names); turned the defaults off in `theme.json`.
 4. Covers overflowed into the grid gap without `box-sizing: border-box`.
 5. Trivy's config scan flagged the image for running as root (DS-0002). The container now runs as `www-data` with Apache on 8080, and the tunnel route moved to 8080.
+6. The first ARM64 CI run: Trivy found a fixed HIGH in Debian's `libzstd1` (CVE-2026-124851) in the official image. The Dockerfile now applies Debian's security updates at build time, as the API and worker images do.
 
 ### Outcome
 

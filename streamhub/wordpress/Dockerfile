@@ -6,6 +6,15 @@
 #   docker build -t streamhub-wordpress wordpress/
 FROM wordpress:7.1.5-php8.3-apache
 
+# Debian security fixes published since the official image was built (as in
+# the API and worker images): CI's Trivy scan fails on any fixed HIGH or
+# CRITICAL finding, and the official image is rebuilt less often than Debian
+# ships fixes.
+RUN set -eux; \
+    apt-get update; \
+    DEBIAN_FRONTEND=noninteractive apt-get -y upgrade --no-install-recommends; \
+    rm -rf /var/lib/apt/lists/*
+
 # WP-CLI, pinned and checked against the release's SHA-512.
 ARG WP_CLI_VERSION=2.12.0
 ARG WP_CLI_SHA512=be928f6b8ca1e8dfb9d2f4b75a13aa4aee0896f8a9a0a1c45cd5d2c98605e6172e6d014dda2e27f88c98befc16c040cbb2bd1bfa121510ea5cdf5f6a30fe8832
