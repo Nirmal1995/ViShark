@@ -1,4 +1,4 @@
-import { CreateBucketCommand, PutObjectCommand, S3ServiceException } from '@aws-sdk/client-s3';
+import { PutObjectCommand } from '@aws-sdk/client-s3';
 import mongoose, { Types } from 'mongoose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createS3Client } from '../../src/infrastructure/storage.ts';
@@ -22,7 +22,10 @@ import {
  * BSON types intact.
  */
 const config = testConfig();
-const target = { s3: createS3Client(config), bucket: 'streamhub-backups-test' };
+if (!config.S3_BUCKET_BACKUPS) throw new Error('set S3_BUCKET_BACKUPS in .env (pnpm env:sync)');
+// The local backups bucket, with the same rights as the dev server: add and
+// read, never delete (docker/infra/storage-init.sh).
+const target = { s3: createS3Client(config), bucket: config.S3_BUCKET_BACKUPS };
 
 function db(): mongoose.mongo.Db {
   const current = mongoose.connection.db;
@@ -51,11 +54,6 @@ async function wipe(): Promise<void> {
 
 beforeAll(async () => {
   await connectTestInfra();
-  try {
-    await target.s3.send(new CreateBucketCommand({ Bucket: target.bucket }));
-  } catch (err) {
-    if (!(err instanceof S3ServiceException) || !/BucketAlready/.test(err.name)) throw err;
-  }
 });
 beforeEach(resetTestData);
 afterAll(disconnectTestInfra);

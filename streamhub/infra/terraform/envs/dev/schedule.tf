@@ -61,37 +61,38 @@ resource "aws_iam_role_policy" "office_hours" {
   })
 }
 
+# Inputs are JSON strings, so every job has the same shape.
 locals {
   office_hours_jobs = var.office_hours ? {
     stop-wordpress = {
       cron   = local.stop_cron
       target = "arn:aws:scheduler:::aws-sdk:ecs:updateService"
-      input  = { Cluster = aws_ecs_cluster.dev.name, Service = aws_ecs_service.wordpress.name, DesiredCount = 0 }
+      input  = jsonencode({ Cluster = aws_ecs_cluster.dev.name, Service = aws_ecs_service.wordpress.name, DesiredCount = 0 })
     }
     stop-database = {
       cron   = local.stop_cron
       target = "arn:aws:scheduler:::aws-sdk:rds:stopDBInstance"
-      input  = { DbInstanceIdentifier = aws_db_instance.wordpress.identifier }
+      input  = jsonencode({ DbInstanceIdentifier = aws_db_instance.wordpress.identifier })
     }
     stop-server = {
       cron   = local.stop_cron
       target = "arn:aws:scheduler:::aws-sdk:ec2:stopInstances"
-      input  = { InstanceIds = [aws_instance.dev.id] }
+      input  = jsonencode({ InstanceIds = [aws_instance.dev.id] })
     }
     start-server = {
       cron   = local.start_cron
       target = "arn:aws:scheduler:::aws-sdk:ec2:startInstances"
-      input  = { InstanceIds = [aws_instance.dev.id] }
+      input  = jsonencode({ InstanceIds = [aws_instance.dev.id] })
     }
     start-database = {
       cron   = local.start_cron
       target = "arn:aws:scheduler:::aws-sdk:rds:startDBInstance"
-      input  = { DbInstanceIdentifier = aws_db_instance.wordpress.identifier }
+      input  = jsonencode({ DbInstanceIdentifier = aws_db_instance.wordpress.identifier })
     }
     start-wordpress = {
       cron   = local.start_wordpress_cron
       target = "arn:aws:scheduler:::aws-sdk:ecs:updateService"
-      input  = { Cluster = aws_ecs_cluster.dev.name, Service = aws_ecs_service.wordpress.name, DesiredCount = var.wordpress_enabled ? 1 : 0 }
+      input  = jsonencode({ Cluster = aws_ecs_cluster.dev.name, Service = aws_ecs_service.wordpress.name, DesiredCount = var.wordpress_enabled ? 1 : 0 })
     }
   } : {}
 }
@@ -108,7 +109,7 @@ resource "aws_scheduler_schedule" "office_hours" {
   target {
     arn      = each.value.target
     role_arn = aws_iam_role.office_hours[0].arn
-    input    = jsonencode(each.value.input)
+    input    = each.value.input
     retry_policy {
       maximum_retry_attempts       = 3
       maximum_event_age_in_seconds = 3600

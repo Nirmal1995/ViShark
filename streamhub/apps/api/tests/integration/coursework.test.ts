@@ -300,8 +300,15 @@ describe('virus scan (ADR-058)', () => {
     ).toBe(200);
     const { key } = (await CourseworkFileModel.findById(fileId).lean())!;
     const config = testConfig();
+    // GuardDuty tags as its own principal; here the storage root account
+    // plays that part (the app's own user may only read tags).
+    const scanner = createS3Client({
+      ...config,
+      S3_ACCESS_KEY_ID: process.env.STORAGE_ROOT_USER ?? config.S3_ACCESS_KEY_ID,
+      S3_SECRET_ACCESS_KEY: process.env.STORAGE_ROOT_PASSWORD ?? config.S3_SECRET_ACCESS_KEY,
+    });
     const tagAs = (value: string) =>
-      createS3Client(config).send(
+      scanner.send(
         new PutObjectTaggingCommand({
           Bucket: config.S3_BUCKET_UPLOADS,
           Key: key,

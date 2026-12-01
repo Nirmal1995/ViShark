@@ -741,3 +741,8 @@ The public site is code: reviewed, scanned, tested and deployed like the app. To
 - Coursework uploads move from `coursework/pending/` to `coursework/files/` when attached; a lifecycle rule removes abandoned pending uploads after two days (ADR-058).
 - GuardDuty Malware Protection for S3 on `coursework/files/` (Terraform, with a role limited to that prefix); the API serves a download only when it is tagged clean (`COURSEWORK_MALWARE_SCAN=required` in dev, `off` locally). Integration tests cover the move, the pending copy being gone, and the four scan outcomes (not yet scanned 409, clean 200, infected 403, unsupported 403).
 - Security review document with findings and production blockers; OWASP ZAP baseline workflow (weekly, report only); Dependabot configuration.
+
+### Errors encountered (Phase 8 PR)
+
+1. Terraform: the office-hours jobs had different input shapes, so `cond ? { ... } : {}` had inconsistent types. The inputs are now JSON strings.
+2. CI storage is least-privilege (unlike the sandbox's S3 stand-in): the test could not create its own backups bucket, and the app user could not read object tags. Storage init now creates `S3_BUCKET_BACKUPS` and grants the app user the dev server's rights (add and read backups, read tags); the scan test tags objects as the storage root user, standing in for GuardDuty.
