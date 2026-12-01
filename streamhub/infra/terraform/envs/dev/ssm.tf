@@ -1,24 +1,31 @@
 # Settings the deploy hook reads from /streamhub/dev/ (runbook steps 10 to 14).
 # STAFF_EMAIL_DOMAIN: staff sign in with an address on it (ADR-053).
 # GRAFANA_ROOT_URL: Grafana's public address behind the tunnel (ADR-052).
+# SITE_ORIGIN, ALERTS_TOPIC_ARN, S3_BUCKET_BACKUPS: probes of the public site,
+# alert delivery and database backups (ADR-057).
+# COURSEWORK_MALWARE_SCAN: coursework downloads need a clean scan (ADR-058).
 # Secrets the team creates by hand (MONGO_URL, SESSION_SECRET,
 # MFA_ENCRYPTION_KEY, REDIS_PASSWORD) are deliberately NOT here: Terraform
 # would copy them into its state.
 
 locals {
   ssm_strings = {
-    S3_BUCKET_UPLOADS   = local.buckets.uploads
-    S3_BUCKET_MEDIA     = local.buckets.media
-    WORKER_LAUNCHER     = "ecs"
-    ECS_CLUSTER         = aws_ecs_cluster.dev.name
-    ECS_TASK_FAMILY     = "streamhub-worker"
-    ECS_SUBNETS         = join(",", local.subnet_ids)
-    ECS_SECURITY_GROUPS = aws_security_group.worker.id
-    WEB_ORIGIN          = local.web_origin
-    MAIL_TRANSPORT      = var.mail_transport
-    MAIL_FROM           = "StreamHub <no-reply@${var.domain}>"
-    STAFF_EMAIL_DOMAIN  = var.domain
-    GRAFANA_ROOT_URL    = "https://grafana.${var.domain}"
+    S3_BUCKET_UPLOADS       = local.buckets.uploads
+    S3_BUCKET_MEDIA         = local.buckets.media
+    WORKER_LAUNCHER         = "ecs"
+    ECS_CLUSTER             = aws_ecs_cluster.dev.name
+    ECS_TASK_FAMILY         = "streamhub-worker"
+    ECS_SUBNETS             = join(",", local.subnet_ids)
+    ECS_SECURITY_GROUPS     = aws_security_group.worker.id
+    WEB_ORIGIN              = local.web_origin
+    MAIL_TRANSPORT          = var.mail_transport
+    MAIL_FROM               = "StreamHub <no-reply@${var.domain}>"
+    STAFF_EMAIL_DOMAIN      = var.domain
+    GRAFANA_ROOT_URL        = "https://grafana.${var.domain}"
+    SITE_ORIGIN             = "https://${var.domain}"
+    ALERTS_TOPIC_ARN        = aws_sns_topic.alerts.arn
+    S3_BUCKET_BACKUPS       = local.backups_bucket
+    COURSEWORK_MALWARE_SCAN = "required"
   }
 }
 

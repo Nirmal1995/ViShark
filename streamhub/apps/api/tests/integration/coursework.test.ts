@@ -1,6 +1,8 @@
+import { PutObjectTaggingCommand } from '@aws-sdk/client-s3';
 import type { Redis } from 'ioredis';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createMemoryMailer, type MailMessage } from '../../src/infrastructure/mailer.ts';
+import { createS3Client } from '../../src/infrastructure/storage.ts';
 import {
   CourseworkFileModel,
   SubmissionModel,
@@ -14,6 +16,7 @@ import {
   disconnectTestInfra,
   login,
   resetTestData,
+  testConfig,
   testStorage,
 } from './setup.ts';
 
@@ -148,10 +151,14 @@ describe('submissions and grading', () => {
     });
     expect(submitted.status).toBe(200);
     expect(submitted.body.data).toMatchObject({ state: 'SUBMITTED', late: false, mark: null });
-    expect(await CourseworkFileModel.findById(fileId).lean()).toMatchObject({
-      status: 'ATTACHED',
-      expiresAt: null,
-    });
+    const attached = await CourseworkFileModel.findById(fileId).lean();
+    expect(attached).toMatchObject({ status: 'ATTACHED', expiresAt: null });
+    // Moved out of pending/ (which expires) into files/ (which is scanned).
+    expect(attached?.key).toMatch(/^coursework\/files\//);
+    expect(await testStorage().head(attached!.key)).not.toBeNull();
+    expect(
+      await testStorage().head(attached!.key.replace('coursework/files/', 'coursework/pending/')),
+    ).toBeNull();
 
     const rows = await call(teacher, 'get', `/assignments/${id}/submissions`);
     expect(rows.body.data.map((r: { state: string }) => r.state)).toEqual(['SUBMITTED', 'MISSING']);
@@ -278,6 +285,45 @@ describe('submissions and grading', () => {
     expect((await call(bob, 'get', `/coursework-files/${sheet}/download`)).status).toBe(200);
     const outsider = await login(app, 'out@mail.test');
     expect((await call(outsider, 'get', `/coursework-files/${sheet}/download`)).status).toBe(404);
+  });
+});
+
+describe('virus scan (ADR-058)', () => {
+  it('with the scan required, a file is handed out only once tagged clean', async () => {
+    app = buildAuthApp({ redis, malwareScan: 'required' });
+    const { teacher, id } = await setUp();
+    await call(teacher, 'patch', `/assignments/${id}`).send({ status: 'PUBLISHED' });
+    const ann = await login(app, 'ann@mail.test');
+    const fileId = await upload(ann, id, PDF);
+    expect(
+      (await call(ann, 'put', `/assignments/${id}/submission`).send({ fileIds: [fileId] })).status,
+    ).toBe(200);
+    const { key } = (await CourseworkFileModel.findById(fileId).lean())!;
+    const config = testConfig();
+    const tagAs = (value: string) =>
+      createS3Client(config).send(
+        new PutObjectTaggingCommand({
+          Bucket: config.S3_BUCKET_UPLOADS,
+          Key: key,
+          Tagging: { TagSet: [{ Key: 'GuardDutyMalwareScanStatus', Value: value }] },
+        }),
+      );
+    const download = () => call(teacher, 'get', `/coursework-files/${fileId}/download`);
+
+    const waiting = await download();
+    expect(waiting.status).toBe(409);
+    expect(waiting.body.error.code).toBe('FILE_BEING_SCANNED');
+
+    await tagAs('NO_THREATS_FOUND');
+    expect((await download()).status).toBe(200);
+
+    await tagAs('THREATS_FOUND');
+    const blocked = await download();
+    expect(blocked.status).toBe(403);
+    expect(blocked.body.error.code).toBe('FILE_BLOCKED');
+
+    await tagAs('UNSUPPORTED');
+    expect((await download()).status).toBe(403);
   });
 });
 

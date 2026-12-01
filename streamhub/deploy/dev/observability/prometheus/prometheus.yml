@@ -12,6 +12,12 @@ global:
 rule_files:
   - rules/*.yml
 
+# Firing alerts go to Alertmanager, which emails them (ADR-057).
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['alertmanager:9093']
+
 scrape_configs:
   - job_name: prometheus
     static_configs:
@@ -41,8 +47,13 @@ scrape_configs:
     static_configs:
       - targets: ['redis-exporter:9121']
 
+  - job_name: alertmanager
+    static_configs:
+      - targets: ['alertmanager:9093']
+
   # Outside-in checks through Cloudflare and the tunnel, the way users come
-  # in. The deploy hook writes the targets (from WEB_ORIGIN) to
+  # in: the app, and the WordPress site (ADR-057). The deploy hook writes the
+  # targets (from WEB_ORIGIN and SITE_ORIGIN) to
   # /etc/streamhub/prometheus-targets on the server.
   - job_name: blackbox
     metrics_path: /probe

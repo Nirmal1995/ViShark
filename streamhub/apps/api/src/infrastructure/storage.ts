@@ -1,9 +1,11 @@
 import {
   AbortMultipartUploadCommand,
   CompleteMultipartUploadCommand,
+  CopyObjectCommand,
   CreateMultipartUploadCommand,
   DeleteObjectCommand,
   GetObjectCommand,
+  GetObjectTaggingCommand,
   HeadBucketCommand,
   HeadObjectCommand,
   PutObjectCommand,
@@ -44,6 +46,10 @@ export interface ObjectStorage {
   readRange(key: string, start: number, endInclusive: number): Promise<Uint8Array>;
   /** Idempotent. */
   delete(key: string): Promise<void>;
+  /** Server-side copy within the bucket (type and metadata kept). */
+  copy(fromKey: string, toKey: string): Promise<void>;
+  /** The value of one object tag, or null if the tag (or the object) is missing. */
+  tag(key: string, name: string): Promise<string | null>;
   /**
    * A time-limited GET URL. Storage itself serves byte ranges (206), so the
    * API never streams video. With role credentials the URL also stops working
@@ -231,6 +237,29 @@ export class S3ObjectStorage implements ObjectStorage {
       await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
     } catch (err) {
       if (!isNotFound(err)) throw err;
+    }
+  }
+
+  async copy(fromKey: string, toKey: string): Promise<void> {
+    await this.client.send(
+      new CopyObjectCommand({
+        Bucket: this.bucket,
+        Key: toKey,
+        CopySource: `${this.bucket}/${fromKey}`,
+        MetadataDirective: 'COPY',
+      }),
+    );
+  }
+
+  async tag(key: string, name: string): Promise<string | null> {
+    try {
+      const result = await this.client.send(
+        new GetObjectTaggingCommand({ Bucket: this.bucket, Key: key }),
+      );
+      return result.TagSet?.find((t) => t.Key === name)?.Value ?? null;
+    } catch (err) {
+      if (isNotFound(err)) return null;
+      throw err;
     }
   }
 

@@ -13,7 +13,9 @@
     "start": "node --env-file-if-exists=../../.env dist/server.js",
     "admin:create": "tsx --env-file-if-exists=../../.env src/cli/create-admin.ts",
     "admin:mfa-reset": "tsx --env-file-if-exists=../../.env src/cli/reset-mfa.ts",
-    "db:migrate": "tsx --env-file-if-exists=../../.env src/cli/migrate.ts"
+    "db:migrate": "tsx --env-file-if-exists=../../.env src/cli/migrate.ts",
+    "db:backup": "tsx --env-file-if-exists=../../.env src/cli/backup-db.ts",
+    "db:restore": "tsx --env-file-if-exists=../../.env src/cli/restore-db.ts"
   },
   "dependencies": {
     "@aws-sdk/client-ecs": "3.1178.0",

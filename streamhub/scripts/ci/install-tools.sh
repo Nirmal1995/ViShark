@@ -35,11 +35,13 @@ case "$(uname -m)" in
     gitleaks_arch=x64 gitleaks_sha="$CI_GITLEAKS_SHA256"
     trivy_arch=64bit trivy_sha="$CI_TRIVY_SHA256"
     prom_arch=amd64 prom_sha="$CI_PROMETHEUS_SHA256"
+    am_sha="$CI_ALERTMANAGER_SHA256"
     ;;
   aarch64 | arm64)
     gitleaks_arch=arm64 gitleaks_sha="$CI_GITLEAKS_SHA256_ARM64"
     trivy_arch=ARM64 trivy_sha="$CI_TRIVY_SHA256_ARM64"
     prom_arch=arm64 prom_sha="$CI_PROMETHEUS_SHA256_ARM64"
+    am_sha="$CI_ALERTMANAGER_SHA256_ARM64"
     ;;
   *) die "unsupported CPU architecture: $(uname -m)" ;;
 esac
@@ -50,3 +52,5 @@ fetch "https://github.com/aquasecurity/trivy/releases/download/v${CI_TRIVY_VERSI
   "$trivy_sha" trivy
 fetch "https://github.com/prometheus/prometheus/releases/download/v${CI_PROMETHEUS_VERSION}/prometheus-${CI_PROMETHEUS_VERSION}.linux-${prom_arch}.tar.gz" \
   "$prom_sha" "prometheus-${CI_PROMETHEUS_VERSION}.linux-${prom_arch}/promtool"
+fetch "https://github.com/prometheus/alertmanager/releases/download/v${CI_ALERTMANAGER_VERSION}/alertmanager-${CI_ALERTMANAGER_VERSION}.linux-${prom_arch}.tar.gz" \
+  "$am_sha" "alertmanager-${CI_ALERTMANAGER_VERSION}.linux-${prom_arch}/amtool"

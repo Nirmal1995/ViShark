@@ -111,6 +111,7 @@ Everything is in `deploy/dev/observability` and ships with each deploy. It runs 
 | `cadvisor`          | `ghcr.io/google/cadvisor:v0.61.1`  | each container: CPU, memory against its limit, network                            |
 | `redis-exporter`    | `oliver006/redis_exporter:v1.99.0` | Redis memory, clients, commands                                                   |
 | `blackbox-exporter` | `prom/blackbox-exporter:v0.29.1`   | `https://app.<domain>/health/ready` and `/login`, from outside through Cloudflare |
+| `alertmanager`      | `prom/alertmanager:v0.35.1`        | emails warning and critical alerts through SNS (ADR-057)                          |
 
 **Opening Grafana.** `https://grafana.<domain>` goes through Cloudflare Access (your email must be in `TF_ACCESS_EMAILS`, with the one-time PIN login method on), then Grafana's login: user `admin`, password from SSM:
 
@@ -139,11 +140,18 @@ aws ssm start-session --target <instance-id> --document-name AWS-StartPortForwar
 | `SlowResponses`                                                                                              | p95 above 1 s for 10 min                         | warning  |
 | `TranscodeBacklog`                                                                                           | more than 5 jobs waiting for 30 min              | warning  |
 | `DiskAlmostFull`, `MemoryLow`, `CpuBusy`, `ContainerNearMemoryLimit`, `TargetDown`, `CertificateExpiresSoon` | host and platform limits                         | warning  |
+| `DatabaseBackupMissing`                                                                                      | no successful database backup for 36 hours       | warning  |
+| `AlertDeliveryFailing`                                                                                       | Alertmanager cannot publish to SNS               | critical |
 | `TranscodeFailures`                                                                                          | a transcode job failed in the last hour          | info     |
 
-They show on the uptime dashboard and at Prometheus's `/alerts`. They are not sent anywhere yet: Alertmanager with email (SES) is the next step.
+They show on the uptime dashboard and at Prometheus's `/alerts`. Since ADR-057, Alertmanager also emails them: Prometheus sends firing alerts to Alertmanager, which publishes them to the SNS topic `streamhub-dev-alerts` with the instance role, and SNS emails the first address in `TF_ACCESS_EMAILS`.
 
-**Checks before shipping:** `bash scripts/ci/observability-check.sh` (needs `promtool`; CI installs it, checksum verified).
+- **Who gets what:** critical repeats every 3 hours while it lasts, warning every 12 hours; info stays in Grafana. A resolved alert sends one more email.
+- **First time:** SNS emails a confirmation link to the address. Nothing arrives until you click it.
+- **Test the path:** on the server, `docker compose ... exec alertmanager amtool alert add TestAlert severity=warning --annotation=summary="Test from the runbook" --alertmanager.url=http://localhost:9093`. The email comes within about a minute; the alert expires by itself.
+- The blackbox exporter also probes the WordPress site: `https://<domain>/` and `/wp-json/` (never cached by Cloudflare, so it reaches PHP and the database).
+
+**Checks before shipping:** `bash scripts/ci/observability-check.sh` (needs `promtool` and `amtool`; CI installs both, checksum verified). It also checks the alert routing: critical and warning go to email, info does not.
 
 ## Path to AWS and Grafana
 

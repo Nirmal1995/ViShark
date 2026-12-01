@@ -1,0 +1,52 @@
+# Dynamic security scan (security review, docs/security/security-review-2026-12.md).
+#
+# OWASP ZAP's baseline scan against the live dev environment: it spiders the
+# public pages and reports what it sees (headers, cookies, information leaks)
+# without attacking anything. Weekly on Monday morning (the dev server is up
+# during office hours, ADR-057) and by hand. Results are a report artifact;
+# record the decisions in the security review. It never fails the run and
+# never opens issues.
+name: Security scan
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 9 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-scan
+  cancel-in-progress: false
+
+jobs:
+  zap-baseline:
+    name: ZAP baseline (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: app
+            path: /login
+            subdomain: 'app.'
+          - name: site
+            path: /
+            subdomain: ''
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: ZAP baseline scan
+        uses: zaproxy/action-baseline@de8ad967d3548d44ef623df22cf95c3b0baf8b25 # v0.15.0
+        with:
+          target: https://${{ matrix.subdomain }}${{ vars.PUBLIC_DOMAIN }}${{ matrix.path }}
+          rules_file_name: streamhub/docs/security/zap-rules.tsv
+          cmd_options: -a -j
+          allow_issue_writing: false
+          fail_action: false
+          artifact_name: zap-${{ matrix.name }}

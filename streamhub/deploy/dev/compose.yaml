@@ -124,6 +124,7 @@ services:
       - prometheus-data:/prometheus
     depends_on:
       - api
+      - alertmanager
     read_only: true
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']
@@ -177,6 +178,31 @@ services:
     restart: unless-stopped
     logging: *logging
 
+  # Alert delivery (ADR-057): Prometheus sends firing alerts here, and
+  # Alertmanager publishes them to SNS with the instance role (IMDSv2, hop
+  # limit 2), which emails them. Its config is rendered by the deploy hook.
+  alertmanager:
+    image: prom/alertmanager:v0.35.1
+    profiles: [observability]
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --data.retention=120h
+      # One instance: no gossip cluster to listen on.
+      - --cluster.listen-address=
+    volumes:
+      - /etc/streamhub/alertmanager:/etc/alertmanager:ro
+      - alertmanager-data:/alertmanager
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    deploy:
+      resources:
+        limits:
+          memory: 64m
+    restart: unless-stopped
+    logging: *logging
+
   # Host metrics. pid: host and the read-only root mount let it see the
   # instance's CPU, memory and disks (network counters are this container's).
   node-exporter:
@@ -185,6 +211,8 @@ services:
     command:
       - --path.rootfs=/host
       - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run|var/lib/docker/.+)($$|/)
+      # Metrics written by host jobs, such as the last database backup (ADR-057).
+      - --collector.textfile.directory=/host/var/lib/node_exporter/textfile
     pid: host
     volumes:
       - /:/host:ro,rslave
@@ -258,3 +286,4 @@ volumes:
   redis-data:
   prometheus-data:
   grafana-data:
+  alertmanager-data:

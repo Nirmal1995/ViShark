@@ -1,0 +1,12 @@
+# Once a day at lunchtime UK time, when the dev server is usually on. If the
+# server was off at that time, the backup runs shortly after the next boot.
+[Unit]
+Description=Daily StreamHub database backup
+
+[Timer]
+OnCalendar=*-*-* 12:30:00 Europe/London
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

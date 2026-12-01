@@ -188,7 +188,7 @@ resource "aws_db_instance" "wordpress" {
   password_wo         = ephemeral.random_password.db.result
   password_wo_version = local.db_password_version
 
-  backup_retention_period    = 1
+  backup_retention_period    = 7
   auto_minor_version_upgrade = true
   deletion_protection        = true
   skip_final_snapshot        = false

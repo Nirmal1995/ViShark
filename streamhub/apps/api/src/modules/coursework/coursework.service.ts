@@ -46,6 +46,10 @@ const PENDING_TTL_MS = 24 * 3_600_000;
 /** Unattached uploads one person may have open on one assignment (abuse limit). */
 const MAX_PENDING_FILES = 20;
 const DOWNLOAD_TTL_SECONDS = 300;
+const PENDING_PREFIX = 'coursework/pending/';
+const FILES_PREFIX = 'coursework/files/';
+/** The tag GuardDuty Malware Protection for S3 writes on every scanned object. */
+const SCAN_TAG = 'GuardDutyMalwareScanStatus';
 
 const toFileDto = (file: CourseworkFile): CourseworkFileDto => ({
   id: file._id.toString(),
@@ -72,7 +76,7 @@ export function createCourseworkService(deps: {
   storage: ObjectStorage;
   mailer: Mailer;
   logger: Logger;
-  settings: { webOrigin: string; uploadUrlTtlSeconds: number };
+  settings: { webOrigin: string; uploadUrlTtlSeconds: number; malwareScan?: 'off' | 'required' };
   now?: () => Date;
 }) {
   const { storage, settings } = deps;
@@ -152,6 +156,30 @@ export function createCourseworkService(deps: {
     }
   }
 
+  /**
+   * Moves a verified upload from coursework/pending/ to coursework/files/
+   * (ADR-058). Anything left under pending/ was never attached, and the
+   * bucket's lifecycle rule deletes it after two days; files/ is the prefix
+   * GuardDuty scans. Uploads from before ADR-058 have neither prefix and stay
+   * where they are.
+   */
+  async function promote(file: CourseworkFile): Promise<void> {
+    const update = { status: 'ATTACHED' as const, expiresAt: null };
+    if (!file.key.startsWith(PENDING_PREFIX)) {
+      await CourseworkFileModel.updateOne({ _id: file._id }, { $set: update });
+      return;
+    }
+    const pendingKey = file.key;
+    const key = FILES_PREFIX + pendingKey.slice(PENDING_PREFIX.length);
+    await storage.copy(pendingKey, key);
+    await CourseworkFileModel.updateOne({ _id: file._id }, { $set: { ...update, key } });
+    file.key = key;
+    await storage.delete(pendingKey).catch((err: unknown) => {
+      // The lifecycle rule removes it in two days anyway.
+      log.warn({ event: 'coursework.file.cleanup_failed', err }, 'pending copy not deleted');
+    });
+  }
+
   /** Verifies and attaches the given files; any not in `ids` that `previous` had are deleted. */
   async function attach(
     ids: string[],
@@ -166,12 +194,11 @@ export function createCourseworkService(deps: {
       throw invalidField('fileIds', 'one or more files do not exist or are not yours');
     }
     for (const file of files) {
-      if (file.status === 'PENDING') await verify(file);
+      if (file.status === 'PENDING') {
+        await verify(file);
+        await promote(file);
+      }
     }
-    await CourseworkFileModel.updateMany(
-      { _id: idsIn(unique) },
-      { $set: { status: 'ATTACHED', expiresAt: null } },
-    );
     const keep = new Set(unique);
     const dropped = previous.filter((id) => !keep.has(id.toString()));
     if (dropped.length) {
@@ -181,6 +208,34 @@ export function createCourseworkService(deps: {
     }
     const byId = new Map(files.map((f) => [f._id.toString(), f]));
     return unique.map((id) => byId.get(id)!);
+  }
+
+  /**
+   * With the virus scan on (ADR-058), a file is handed out only once GuardDuty
+   * tagged it clean. Not tagged yet: try again in a minute. Infected, or not
+   * scannable: never, and it is logged.
+   */
+  async function checkScanned(file: CourseworkFile): Promise<void> {
+    const result = await storage.tag(file.key, SCAN_TAG);
+    if (result === 'NO_THREATS_FOUND') return;
+    if (result === null) {
+      throw new AppError(
+        409,
+        'FILE_BEING_SCANNED',
+        'This file is still being checked for viruses. Try again in a minute.',
+      );
+    }
+    log.warn(
+      { event: 'coursework.file.blocked', fileId: file._id.toString(), scan: result },
+      'download refused by the virus scan',
+    );
+    throw new AppError(
+      403,
+      'FILE_BLOCKED',
+      result === 'THREATS_FOUND'
+        ? 'This file failed the virus check and cannot be downloaded.'
+        : 'This file could not be checked for viruses. Ask for it to be uploaded again.',
+    );
   }
 
   async function filesById(ids: Types.ObjectId[]) {
@@ -518,7 +573,7 @@ export function createCourseworkService(deps: {
       if (pending >= MAX_PENDING_FILES) {
         throw new AppError(429, 'TOO_MANY_UPLOADS', 'Too many unfinished uploads; try again later');
       }
-      const key = `coursework/${assignment.courseId.toString()}/${assignment._id.toString()}/${randomUUID()}`;
+      const key = `${PENDING_PREFIX}${assignment.courseId.toString()}/${assignment._id.toString()}/${randomUUID()}`;
       const file = await CourseworkFileModel.create({
         key,
         ownerId: viewer._id,
@@ -682,6 +737,7 @@ export function createCourseworkService(deps: {
         allowed = access.manager || (file.purpose === 'ASSIGNMENT' && access.student);
       }
       if (!allowed) throw notFound();
+      if (settings.malwareScan === 'required') await checkScanned(file);
       return {
         url: await storage.presignDownload(file.key, file.fileName, DOWNLOAD_TTL_SECONDS),
         expiresAt: new Date(now().getTime() + DOWNLOAD_TTL_SECONDS * 1000).toISOString(),
