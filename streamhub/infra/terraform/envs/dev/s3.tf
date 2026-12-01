@@ -68,6 +68,18 @@ resource "aws_s3_bucket_lifecycle_configuration" "uploads" {
       expired_object_delete_marker = true
     }
   }
+  # Coursework uploads that were never attached (ADR-058): the API moves an
+  # attached file to coursework/files/, so what is left here is abandoned.
+  rule {
+    id     = "expire-unattached-coursework"
+    status = "Enabled"
+    filter {
+      prefix = "coursework/pending/"
+    }
+    expiration {
+      days = 2
+    }
+  }
 }
 
 # Browser access from the web app's origin (same files as the runbook).

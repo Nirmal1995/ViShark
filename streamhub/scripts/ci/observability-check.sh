@@ -3,11 +3,13 @@
 # runs, checked before it ships.
 #  - promtool: the Prometheus config, the alert and recording rules, and the
 #    rule unit tests (alerts fire when they should, and not before);
+#  - amtool: the Alertmanager config and its routing (who gets which alert);
 #  - the Grafana dashboards are valid JSON with unique panel ids;
 #  - the dev Compose file is valid with every profile on.
 # shellcheck source=../lib/common.sh
 source "$(dirname "$0")/../lib/common.sh"
 require_cmd promtool
+require_cmd amtool
 require_cmd python3
 require_cmd docker
 
@@ -17,6 +19,25 @@ info "prometheus config and rules"
 promtool check config "$obs/prometheus/prometheus.yml"
 info "alert rule tests"
 promtool test rules "$obs/prometheus/tests/"*.yml
+
+info "alertmanager config and routing"
+# The server fills in the topic ARN and Grafana URL; check with stand-ins.
+am_dir="$(mktemp -d)"
+sed -e 's#<ALERTS_TOPIC_ARN>#arn:aws:sns:eu-west-1:123456789012:streamhub-dev-alerts#' \
+  -e 's#<GRAFANA_URL>#https://grafana.example.test#' \
+  "$obs/alertmanager/alertmanager.yml" > "$am_dir/alertmanager.yml"
+amtool check-config "$am_dir/alertmanager.yml"
+route_test() { # expected receiver, labels...
+  local expected="$1"
+  shift
+  amtool config routes test --config.file="$am_dir/alertmanager.yml" --verify.receivers="$expected" "$@" >/dev/null ||
+    die "alerts labelled '$*' should go to '$expected'"
+}
+route_test email severity=critical alertname=ApiDown
+route_test email severity=warning alertname=DiskAlmostFull
+route_test none severity=info alertname=TranscodeFailures
+rm -rf "$am_dir"
+ok "alert routing: critical and warning emailed, info not"
 
 info "grafana dashboards"
 python3 - "$obs/grafana/dashboards" <<'PY'

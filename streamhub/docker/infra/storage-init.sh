@@ -1,13 +1,16 @@
 #!/bin/sh
 # Idempotent storage bootstrap, run by the storage-init one-shot container.
 #  - creates private buckets
-#  - creates an application user limited to those buckets (least privilege)
+#  - creates an application user limited to those buckets (least privilege),
+#    with the same object rights as the dev server's role: read scan tags on
+#    uploads (ADR-058), add and read database backups but never delete them
+#    (ADR-057)
 set -eu
 
 ALIAS=local
 mc alias set "$ALIAS" http://storage:9000 "$STORAGE_ROOT_USER" "$STORAGE_ROOT_PASSWORD" >/dev/null
 
-for bucket in "$S3_BUCKET_UPLOADS" "$S3_BUCKET_MEDIA"; do
+for bucket in "$S3_BUCKET_UPLOADS" "$S3_BUCKET_MEDIA" "$S3_BUCKET_BACKUPS"; do
   mc mb --ignore-existing "$ALIAS/$bucket"
   # Private: no anonymous access. All access goes through signed URLs.
   mc anonymous set none "$ALIAS/$bucket" >/dev/null
@@ -21,7 +24,7 @@ cat > "$POLICY_FILE" <<JSON
     {
       "Effect": "Allow",
       "Action": ["s3:GetBucketLocation", "s3:ListBucket", "s3:ListBucketMultipartUploads"],
-      "Resource": ["arn:aws:s3:::$S3_BUCKET_UPLOADS", "arn:aws:s3:::$S3_BUCKET_MEDIA"]
+      "Resource": ["arn:aws:s3:::$S3_BUCKET_UPLOADS", "arn:aws:s3:::$S3_BUCKET_MEDIA", "arn:aws:s3:::$S3_BUCKET_BACKUPS"]
     },
     {
       "Effect": "Allow",
@@ -33,6 +36,16 @@ cat > "$POLICY_FILE" <<JSON
         "s3:ListMultipartUploadParts"
       ],
       "Resource": ["arn:aws:s3:::$S3_BUCKET_UPLOADS/*", "arn:aws:s3:::$S3_BUCKET_MEDIA/*"]
+    },
+    {
+      "Effect": "Allow",
+      "Action": ["s3:GetObjectTagging"],
+      "Resource": ["arn:aws:s3:::$S3_BUCKET_UPLOADS/*"]
+    },
+    {
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:PutObject"],
+      "Resource": ["arn:aws:s3:::$S3_BUCKET_BACKUPS/*"]
     }
   ]
 }

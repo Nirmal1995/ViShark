@@ -36,8 +36,9 @@ for key in MONGO_URL SESSION_SECRET MFA_ENCRYPTION_KEY REDIS_PASSWORD S3_BUCKET_
   printf "%s='%s'\n" "$key" "$value" >> "$secrets_tmp"
 done
 # Optional settings, written only when the parameter exists: the media bucket
-# and the ECS worker launcher (Phase 6b, runbook step 11).
-for key in S3_BUCKET_MEDIA WORKER_LAUNCHER ECS_CLUSTER ECS_TASK_FAMILY ECS_SUBNETS ECS_SECURITY_GROUPS; do
+# and the ECS worker launcher (Phase 6b, runbook step 11), the backups bucket
+# (ADR-057), the coursework virus scan mode (ADR-058).
+for key in S3_BUCKET_MEDIA S3_BUCKET_BACKUPS COURSEWORK_MALWARE_SCAN WORKER_LAUNCHER ECS_CLUSTER ECS_TASK_FAMILY ECS_SUBNETS ECS_SECURITY_GROUPS; do
   value="${params[$key]:-}"
   [ -n "$value" ] || continue
   [[ "$value" =~ ^[A-Za-z0-9.,_-]+$ ]] || die "${key} contains unexpected characters"
@@ -122,16 +123,39 @@ if [ -n "$grafana_password" ]; then
   # The exporter needs the Redis password; nothing else in that file.
   printf 'REDIS_ADDR=redis://redis:6379\nREDIS_PASSWORD=%s\n' "$redis_password" > "$RUNTIME_DIR/redis-exporter.env"
   chmod 0400 "$RUNTIME_DIR/redis-exporter.env"
-  # Outside-in probes (blackbox exporter): the public app, through Cloudflare.
+  # Outside-in probes (blackbox exporter), through Cloudflare: the app, and
+  # the WordPress site (ADR-057). For WordPress, the home page (which the edge
+  # may serve from its cache) and the REST API index, which Cloudflare never
+  # caches, so the probe reaches PHP and the database every time.
   mkdir -p "$RUNTIME_DIR/prometheus-targets"
   chmod 0755 "$RUNTIME_DIR/prometheus-targets"
-  if [ -n "$web_origin" ]; then
-    printf '[{"targets": ["%s/health/ready", "%s/login"], "labels": {"site": "app"}}]\n' \
-      "$web_origin" "$web_origin" > "$RUNTIME_DIR/prometheus-targets/probes.json"
-  else
-    printf '[]\n' > "$RUNTIME_DIR/prometheus-targets/probes.json"
-  fi
+  site_origin="${params[SITE_ORIGIN]:-}"
+  [ -z "$site_origin" ] || [[ "$site_origin" =~ ^https://[a-z0-9.-]+$ ]] || die "SITE_ORIGIN must look like https://example.com"
+  probe_groups=()
+  [ -z "$web_origin" ] ||
+    probe_groups+=("$(printf '{"targets": ["%s/health/ready", "%s/login"], "labels": {"site": "app"}}' "$web_origin" "$web_origin")")
+  [ -z "$site_origin" ] ||
+    probe_groups+=("$(printf '{"targets": ["%s/", "%s/wp-json/"], "labels": {"site": "wordpress"}}' "$site_origin" "$site_origin")")
+  (IFS=,; printf '[%s]\n' "${probe_groups[*]}") > "$RUNTIME_DIR/prometheus-targets/probes.json"
   chmod 0644 "$RUNTIME_DIR/prometheus-targets/probes.json"
+  # Alertmanager (ADR-057): alerts to the SNS topic, which emails them. Without
+  # the topic, alerts stay in Grafana only.
+  mkdir -p "$RUNTIME_DIR/alertmanager"
+  chmod 0755 "$RUNTIME_DIR/alertmanager"
+  alerts_topic="${params[ALERTS_TOPIC_ARN]:-}"
+  if [ -n "$alerts_topic" ]; then
+    [[ "$alerts_topic" =~ ^arn:aws:sns:[a-z0-9-]+:[0-9]{12}:[A-Za-z0-9_-]+$ ]] || die "ALERTS_TOPIC_ARN is not an SNS topic ARN"
+    sed -e "s#<ALERTS_TOPIC_ARN>#${alerts_topic}#" -e "s#<GRAFANA_URL>#${grafana_root_url}#" \
+      "$RELEASE_DIR/observability/alertmanager/alertmanager.yml" > "$RUNTIME_DIR/alertmanager/alertmanager.yml"
+    log "alerts go to SNS"
+  else
+    printf 'route:\n  receiver: none\nreceivers:\n  - name: none\n' > "$RUNTIME_DIR/alertmanager/alertmanager.yml"
+    log "no ALERTS_TOPIC_ARN: alerts are not sent anywhere"
+  fi
+  chmod 0644 "$RUNTIME_DIR/alertmanager/alertmanager.yml"
+  # Where backup-db.sh leaves the last-backup time for node-exporter.
+  mkdir -p /var/lib/node_exporter/textfile
+  chmod 0755 /var/lib/node_exporter/textfile
   COMPOSE+=(--profile observability)
   log "observability enabled"
 else
@@ -159,3 +183,13 @@ log "images pulled"
 # 3. Migrations, with the new image, before it starts serving.
 "${COMPOSE[@]}" run --rm --no-deps api node apps/api/dist/cli/migrate.js
 log "migrations applied"
+
+# 4. Daily database backup timer (ADR-057), once the backups bucket exists.
+if [ -n "${params[S3_BUCKET_BACKUPS]:-}" ]; then
+  install -m 0644 "$RELEASE_DIR/systemd/streamhub-db-backup.service" "$RELEASE_DIR/systemd/streamhub-db-backup.timer" /etc/systemd/system/
+  systemctl daemon-reload
+  systemctl enable --now streamhub-db-backup.timer >/dev/null
+  log "daily database backup timer enabled"
+else
+  systemctl disable --now streamhub-db-backup.timer >/dev/null 2>&1 || true
+fi

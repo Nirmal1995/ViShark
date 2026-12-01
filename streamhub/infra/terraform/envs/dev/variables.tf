@@ -58,3 +58,29 @@ variable "wordpress_enabled" {
   type        = bool
   default     = true
 }
+
+variable "office_hours" {
+  description = "Stop the dev server, the WordPress database and the WordPress task at night and start them in the morning (ADR-057). false: leave them as they are."
+  type        = bool
+  default     = true
+}
+
+variable "office_hours_start" {
+  description = "When everything starts, Europe/London time, as HH:MM."
+  type        = string
+  default     = "08:00"
+  validation {
+    condition     = can(regex("^([01][0-9]|2[0-3]):[0-5][0-9]$", var.office_hours_start))
+    error_message = "Use HH:MM, for example 08:00."
+  }
+}
+
+variable "office_hours_stop" {
+  description = "When everything stops, Europe/London time, as HH:MM."
+  type        = string
+  default     = "00:30"
+  validation {
+    condition     = can(regex("^([01][0-9]|2[0-3]):[0-5][0-9]$", var.office_hours_stop))
+    error_message = "Use HH:MM, for example 00:30."
+  }
+}

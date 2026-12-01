@@ -1,0 +1,49 @@
+# Alertmanager on the dev server (ADR-057). The deploy hook copies this file to
+# /etc/streamhub/alertmanager/ with <ALERTS_TOPIC_ARN> and <GRAFANA_URL> filled
+# in from SSM. Alerts go to an SNS topic, published with the instance role (no
+# credentials in this file); SNS emails them.
+#
+# Routing: critical repeats every 3 hours while it lasts, warning every 12;
+# info is only shown in Grafana. Checked in CI with `amtool check-config` and
+# `amtool config routes test` (scripts/ci/observability-check.sh).
+route:
+  receiver: email
+  group_by: [alertname]
+  group_wait: 1m
+  group_interval: 10m
+  repeat_interval: 12h
+  routes:
+    - matchers: ['severity="info"']
+      receiver: none
+    - matchers: ['severity="critical"']
+      receiver: email
+      repeat_interval: 3h
+
+# When the API itself is down, "a scrape target is down" for the API adds
+# nothing: one email, not two.
+inhibit_rules:
+  - source_matchers: ['alertname="ApiDown"']
+    target_matchers: ['alertname="TargetDown"']
+    equal: [job]
+
+receivers:
+  - name: none
+  - name: email
+    sns_configs:
+      - topic_arn: <ALERTS_TOPIC_ARN>
+        sigv4:
+          region: eu-west-1
+        send_resolved: true
+        # SNS subjects: one line, at most 100 characters.
+        subject: >-
+          [{{ .Status | toUpper }}{{ if eq .Status "firing" }} {{ .Alerts.Firing | len }}{{ end }}]
+          StreamHub dev: {{ .CommonLabels.alertname }}
+        message: |-
+          {{ range .Alerts -}}
+          {{ .Status | toUpper }} ({{ .Labels.severity }}): {{ .Labels.alertname }}
+          {{ .Annotations.summary }}
+          {{ .Annotations.description }}
+          Since {{ .StartsAt.Format "2006-01-02 15:04 MST" }}{{ if eq .Status "resolved" }}, resolved {{ .EndsAt.Format "15:04 MST" }}{{ end }}
+
+          {{ end -}}
+          Dashboards: <GRAFANA_URL>

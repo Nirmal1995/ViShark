@@ -1,0 +1,12 @@
+# Daily MongoDB backup to S3 (ADR-057). Started by streamhub-db-backup.timer;
+# run it by hand with: sudo systemctl start streamhub-db-backup
+# Logs: journalctl -u streamhub-db-backup
+[Unit]
+Description=StreamHub database backup to S3
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/streamhub/release/hooks/backup-db.sh
+TimeoutStartSec=30min

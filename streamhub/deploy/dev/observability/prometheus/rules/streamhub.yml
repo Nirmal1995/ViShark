@@ -1,6 +1,6 @@
 # Recording and alerting rules (ADR-052). Alerts show in Grafana (Alerts
-# dashboard) and in Prometheus; sending them somewhere (Alertmanager to email)
-# is a later step.
+# dashboard) and in Prometheus, and Alertmanager emails warning and critical
+# ones through SNS (ADR-057).
 groups:
   - name: streamhub-recording
     rules:
@@ -87,7 +87,7 @@ groups:
           severity: critical
         annotations:
           summary: '{{ $labels.instance }} is not reachable from outside'
-          description: The probe through Cloudflare failed for 3 minutes. Check cloudflared and the API.
+          description: The probe through Cloudflare failed for 3 minutes ({{ $labels.site }}). For the app, check cloudflared and the API; for WordPress, the ECS service streamhub-wordpress and its database.
 
       - alert: CertificateExpiresSoon
         expr: probe_ssl_earliest_cert_expiry{job="blackbox"} - time() < 14 * 86400
@@ -157,3 +157,29 @@ groups:
         annotations:
           summary: Redis is not answering the exporter
           description: Sessions, rate limits and the transcode queue depend on Redis.
+
+  - name: streamhub-operations
+    rules:
+      # Written by the daily backup job (deploy/dev/hooks/backup-db.sh). The
+      # server is off at night, so allow a day and a half.
+      - alert: DatabaseBackupMissing
+        expr: |
+          time() - max(streamhub_db_backup_last_success_timestamp_seconds) > 36 * 3600
+            or
+          absent(streamhub_db_backup_last_success_timestamp_seconds)
+        for: 2h
+        labels:
+          severity: warning
+        annotations:
+          summary: No successful database backup in the last 36 hours
+          description: Check `journalctl -u streamhub-db-backup` on the dev server, then run `sudo systemctl start streamhub-db-backup`.
+
+      # If this fires, emails are not going out: you will only see it in Grafana.
+      - alert: AlertDeliveryFailing
+        expr: sum(increase(alertmanager_notifications_failed_total[15m])) > 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: Alertmanager cannot deliver alerts
+          description: Publishing to the SNS topic failed. Check the alertmanager logs and the server role's sns:Publish permission.

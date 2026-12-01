@@ -718,3 +718,31 @@ The app has a distinct, readable look built around how students already organise
 ### Outcome
 
 The public site is code: reviewed, scanned, tested and deployed like the app. To go live: the Cloudflare token needs two more permissions, Terraform applies, then the deploy runs.
+
+## Phase 8a: alerts, backups, office hours (2026-12-01)
+
+### Completed
+
+- WordPress live on the main domain (PRs #18 to #20).
+- Alertmanager 0.35.1 on the dev server, publishing to SNS with the instance role; routing checked in CI with `amtool` (critical and warning emailed, info not). Two new alerts: `DatabaseBackupMissing`, `AlertDeliveryFailing`; promtool tests for both. Blackbox probes now include the WordPress home page and REST index (ADR-057).
+- Database backup and restore commands in the API (`db:backup`, `db:restore`): gzipped Extended JSON per collection, manifest with SHA-256, restores only into empty collections. Integration tests on local MongoDB and S3: types survive (ObjectId, Date, Binary, Long), sessions excluded, non-empty targets refused, tampered files refused, unfinished backups not listed.
+- Daily systemd timer on the server, a versioned backups bucket the server cannot delete from, RDS backups 7 days, EFS in AWS Backup.
+- EventBridge Scheduler office hours: stop 00:30, start 08:00 (WordPress 08:15), with a role limited to those three resources.
+
+### Errors encountered
+
+1. Trivy flagged the SNS topic for using the AWS-managed key (AWS-0136); accepted with the reason in `alerts.tf`, as for the buckets.
+2. The backup bucket could not join the shared bucket map: its `import` blocks would have tried to import a bucket that does not exist yet. It has its own resources.
+
+## Phase 8b: virus scan, upload cleanup, security review (2026-12-01)
+
+### Completed
+
+- Coursework uploads move from `coursework/pending/` to `coursework/files/` when attached; a lifecycle rule removes abandoned pending uploads after two days (ADR-058).
+- GuardDuty Malware Protection for S3 on `coursework/files/` (Terraform, with a role limited to that prefix); the API serves a download only when it is tagged clean (`COURSEWORK_MALWARE_SCAN=required` in dev, `off` locally). Integration tests cover the move, the pending copy being gone, and the four scan outcomes (not yet scanned 409, clean 200, infected 403, unsupported 403).
+- Security review document with findings and production blockers; OWASP ZAP baseline workflow (weekly, report only); Dependabot configuration.
+
+### Errors encountered (Phase 8 PR)
+
+1. Terraform: the office-hours jobs had different input shapes, so `cond ? { ... } : {}` had inconsistent types. The inputs are now JSON strings.
+2. CI storage is least-privilege (unlike the sandbox's S3 stand-in): the test could not create its own backups bucket, and the app user could not read object tags. Storage init now creates `S3_BUCKET_BACKUPS` and grants the app user the dev server's rights (add and read backups, read tags); the scan test tags objects as the storage root user, standing in for GuardDuty.

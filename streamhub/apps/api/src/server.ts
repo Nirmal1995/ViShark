@@ -111,7 +111,11 @@ function main(): void {
     storage: uploadsStorage,
     mailer,
     logger,
-    settings: { webOrigin: config.WEB_ORIGIN, uploadUrlTtlSeconds: config.UPLOAD_URL_TTL_SECONDS },
+    settings: {
+      webOrigin: config.WEB_ORIGIN,
+      uploadUrlTtlSeconds: config.UPLOAD_URL_TTL_SECONDS,
+      malwareScan: config.COURSEWORK_MALWARE_SCAN,
+    },
   });
   auth.routes.push(...catalogRoutes({ uploads, playback, coursework, redis }));
 

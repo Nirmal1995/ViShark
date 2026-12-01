@@ -159,6 +159,14 @@ const envSchema = z
       .string()
       .regex(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/, 'must be a valid bucket name')
       .optional(),
+    // Database backups (ADR-057): only the backup and restore commands use it.
+    S3_BUCKET_BACKUPS: z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/, 'must be a valid bucket name')
+      .optional(),
+    // Coursework virus scan (ADR-058). "required": a file is only handed out
+    // once GuardDuty tagged it clean. "off": no scanner (local development).
+    COURSEWORK_MALWARE_SCAN: z.enum(['off', 'required']).default('off'),
 
     // Uploads. Parts must be at least 5 MiB (S3 rule, except the last one) and
     // an upload has at most 10,000 parts.

@@ -120,6 +120,7 @@ services:
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?set in .env}
       S3_BUCKET_UPLOADS: ${S3_BUCKET_UPLOADS:?set in .env}
       S3_BUCKET_MEDIA: ${S3_BUCKET_MEDIA:?set in .env}
+      S3_BUCKET_BACKUPS: ${S3_BUCKET_BACKUPS:-streamhub-backups}
     volumes:
       - ./docker/infra/storage-init.sh:/opt/streamhub/storage-init.sh:ro
     depends_on:

@@ -140,6 +140,8 @@ export function buildAuthApp(options: {
   /** Queues processing after uploads; without it, nothing is queued. */
   processing?: ProcessingService;
   botCheck?: BotCheck;
+  /** Coursework virus scan mode (ADR-058); off unless a test turns it on. */
+  malwareScan?: 'off' | 'required';
 }) {
   const config = options.config ?? testConfig();
   const uploads =
@@ -174,7 +176,11 @@ export function buildAuthApp(options: {
         storage: testStorage(config),
         mailer: options.mailer ?? createMemoryMailer().mailer,
         logger: silentLogger,
-        settings: { webOrigin: config.WEB_ORIGIN, uploadUrlTtlSeconds: 900 },
+        settings: {
+          webOrigin: config.WEB_ORIGIN,
+          uploadUrlTtlSeconds: 900,
+          malwareScan: options.malwareScan ?? 'off',
+        },
         ...(options.now ? { now: () => new Date(options.now!()) } : {}),
       }),
     }),

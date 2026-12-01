@@ -1,0 +1,58 @@
+# Dependency update pull requests (security review finding 10). Each one goes
+# through the same CI as any change: tests, pnpm audit, Trivy, image scans.
+# A two-day cooldown matches the repository's supply-chain rule of not taking
+# releases younger than 24 hours (pnpm minimumReleaseAge).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 2
+    groups:
+      actions:
+        patterns: ['*']
+
+  - package-ecosystem: npm
+    directory: /streamhub
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 2
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directories:
+      - /streamhub/apps/api
+      - /streamhub/apps/worker
+      - /streamhub/wordpress
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 2
+
+  - package-ecosystem: docker-compose
+    directory: /streamhub/deploy/dev
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 2
+    groups:
+      compose-images:
+        patterns: ['*']
+
+  - package-ecosystem: terraform
+    directory: /streamhub/infra/terraform/envs/dev
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 2
