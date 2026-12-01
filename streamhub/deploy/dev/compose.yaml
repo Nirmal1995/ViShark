@@ -47,7 +47,7 @@ services:
   # route (http://api:4000) are configured in the Cloudflare dashboard.
   # 2026.8.0 is avoided on purpose: it broke trailing-slash redirects.
   cloudflared:
-    image: cloudflare/cloudflared:2026.8.1
+    image: cloudflare/cloudflared:2026.11.2
     profiles: [tunnel]
     command: ['tunnel', '--no-autoupdate', 'run']
     env_file:
@@ -65,7 +65,7 @@ services:
     logging: *logging
 
   redis:
-    image: redis:8.4-alpine
+    image: redis:8.12-alpine
     command: ['redis-server', '/usr/local/etc/redis/redis.conf']
     # Private address only (written by after-install): Fargate worker tasks
     # reach the queues over the VPC; the security group admits only them.
@@ -91,7 +91,7 @@ services:
     logging: *logging
 
   mailpit:
-    image: axllent/mailpit:v1.30.5
+    image: axllent/mailpit:v1.34.0
     ports:
       - '127.0.0.1:8025:8025'
     environment:
