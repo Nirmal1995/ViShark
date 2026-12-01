@@ -118,7 +118,7 @@ start_ms=$(date +%s%3N)
 curl -sS -D "$secrets/home.headers" -o "$secrets/home.html" "$base/"
 took=$(($(date +%s%3N) - start_ms))
 check "home page answers" 200 "$(awk 'NR==1 {print $2}' "$secrets/home.headers")"
-check "StreamHub theme renders the copybook page" yes "$(grep -q 'class="wp-block-group sheet"' "$secrets/home.html" && echo yes || echo no)"
+check "StreamHub theme renders the copybook page" yes "$(grep -q 'class="wp-block-group sheet ' "$secrets/home.html" && echo yes || echo no)"
 check "the headline is there" yes "$(grep -q 'Lessons every week' "$secrets/home.html" && echo yes || echo no)"
 check "course list falls back to a note when the app cannot be reached" yes \
   "$(grep -q 'catalogue-note' "$secrets/home.html" && echo yes || echo no)"
