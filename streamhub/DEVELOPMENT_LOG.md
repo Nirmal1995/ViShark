@@ -746,3 +746,10 @@ The public site is code: reviewed, scanned, tested and deployed like the app. To
 
 1. Terraform: the office-hours jobs had different input shapes, so `cond ? { ... } : {}` had inconsistent types. The inputs are now JSON strings.
 2. CI storage is least-privilege (unlike the sandbox's S3 stand-in): the test could not create its own backups bucket, and the app user could not read object tags. Storage init now creates `S3_BUCKET_BACKUPS` and grants the app user the dev server's rights (add and read backups, read tags); the scan test tags objects as the storage root user, standing in for GuardDuty.
+
+## Phase 8c: tidy-up (2026-12-01)
+
+- Phase 8 applied (24 added, 3 changed) and deployed. Checked live: the first database backup is in S3, and all six office-hours schedules exist. The SNS email subscription was waiting for confirmation.
+- Removed the old WordPress EFS access point (`/wordpress`, the stock image's files), which nothing mounts since ADR-056. The task role may now mount only the uploads access point. The plan deletes one resource, so it needs a Terraform run with allow-destroy.
+- `.terraform.lock.hcl` committed from the plan job's summary, so every run uses the same provider builds (security review finding 11).
+- Dependabot PRs cannot read Actions secrets, so their Terraform plans failed; the Terraform secrets were added to the Dependabot secrets too.
