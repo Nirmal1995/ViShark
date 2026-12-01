@@ -20,3 +20,9 @@ allowBuilds:
   argon2: true
   esbuild: true
   msgpackr-extract: false
+# Security fixes for packages pulled in by other packages, until their
+# parents depend on the fixed version themselves.
+# cross-spawn < 7.1.0: command injection on Windows (CVE-2026-137199), via
+# eslint and cross-env (development tools only).
+overrides:
+  cross-spawn: 7.1.2

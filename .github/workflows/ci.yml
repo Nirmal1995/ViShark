@@ -122,3 +122,45 @@ jobs:
             streamhub/.logs/
           retention-days: 14
           if-no-files-found: ignore
+
+  # The public site (ADR-056). Built and tested on ARM64, the architecture it
+  # runs on in Fargate; independent of the app, so it runs alongside it.
+  wordpress:
+    name: WordPress image (ARM64 build, scan, smoke test)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-toolchain
+        with:
+          scanners: "true"
+          install-dependencies: "false"
+
+      - name: Build, scan and smoke test (MySQL, install, security rules, sign-in)
+        env:
+          IMAGE_ARCHIVE: ${{ inputs.publish-image && format('{0}/image/wordpress.tar.gz', runner.temp) || '' }}
+        run: bash scripts/ci/wordpress-image.sh
+
+      - name: Hand the tested image to the deploy job
+        if: inputs.publish-image
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wordpress-image
+          path: ${{ runner.temp }}/image/
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Upload scan reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reports-wordpress
+          path: |
+            streamhub/reports/
+            streamhub/.logs/
+          retention-days: 14
+          if-no-files-found: ignore
