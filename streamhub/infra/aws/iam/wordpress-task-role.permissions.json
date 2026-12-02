@@ -2,16 +2,13 @@
   "Version": "2012-10-17",
   "Statement": [
     {
-      "Sid": "MountWordPressFilesThroughItsAccessPointsOnly",
+      "Sid": "MountWordPressUploadsThroughItsAccessPointOnly",
       "Effect": "Allow",
       "Action": ["elasticfilesystem:ClientMount", "elasticfilesystem:ClientWrite"],
       "Resource": "arn:aws:elasticfilesystem:eu-west-1:<ACCOUNT_ID>:file-system/<EFS_ID>",
       "Condition": {
         "StringEquals": {
-          "elasticfilesystem:AccessPointArn": [
-            "arn:aws:elasticfilesystem:eu-west-1:<ACCOUNT_ID>:access-point/<EFS_ACCESS_POINT_ID>",
-            "arn:aws:elasticfilesystem:eu-west-1:<ACCOUNT_ID>:access-point/<EFS_UPLOADS_ACCESS_POINT_ID>"
-          ]
+          "elasticfilesystem:AccessPointArn": "arn:aws:elasticfilesystem:eu-west-1:<ACCOUNT_ID>:access-point/<EFS_UPLOADS_ACCESS_POINT_ID>"
         },
         "Bool": {
           "aws:SecureTransport": "true"

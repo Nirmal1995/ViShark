@@ -102,7 +102,7 @@ resource "aws_efs_file_system" "wordpress" {
     Name = "streamhub-wordpress"
   }
   lifecycle {
-    prevent_destroy = true # themes, plugins and uploads live here
+    prevent_destroy = true # uploads live here
   }
 }
 
@@ -113,25 +113,9 @@ resource "aws_efs_mount_target" "wordpress" {
   security_groups = [aws_security_group.wordpress_efs.id]
 }
 
-resource "aws_efs_access_point" "wordpress" {
-  file_system_id = aws_efs_file_system.wordpress.id
-  posix_user {
-    uid = 33 # www-data in the official image
-    gid = 33
-  }
-  root_directory {
-    path = "/wordpress"
-    creation_info {
-      owner_uid   = 33
-      owner_gid   = 33
-      permissions = "0755"
-    }
-  }
-}
-
 # Only uploads live on EFS since ADR-056; code comes from the image. The
-# access point above (core files from the stock image) is no longer mounted
-# and can be removed with an allow-destroy run once the new task is live.
+# first access point (/wordpress, the stock image's files) was removed on
+# 1 Dec; its files stay on the file system until someone deletes them.
 resource "aws_efs_access_point" "wordpress_uploads" {
   file_system_id = aws_efs_file_system.wordpress.id
   posix_user {
@@ -287,11 +271,10 @@ resource "aws_iam_role" "wordpress_task" {
 resource "aws_iam_role_policy" "wordpress_task" {
   name = "mount-files"
   role = aws_iam_role.wordpress_task.id
-  policy = jsonencode(jsondecode(replace(replace(replace(replace(
+  policy = jsonencode(jsondecode(replace(replace(replace(
     file("${local.aws_files}/iam/wordpress-task-role.permissions.json"),
     "<ACCOUNT_ID>", local.account_id),
     "<EFS_ID>", aws_efs_file_system.wordpress.id),
-    "<EFS_ACCESS_POINT_ID>", aws_efs_access_point.wordpress.id),
   "<EFS_UPLOADS_ACCESS_POINT_ID>", aws_efs_access_point.wordpress_uploads.id)))
 }
 
