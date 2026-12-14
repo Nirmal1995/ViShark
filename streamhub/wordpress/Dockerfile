@@ -4,7 +4,7 @@
 # by CI on an ARM runner.
 #
 #   docker build -t streamhub-wordpress wordpress/
-FROM wordpress:7.1.5-php8.3-apache
+FROM wordpress:7.2.0-php8.3-apache
 
 # Debian security fixes published since the official image was built (as in
 # the API and worker images): CI's Trivy scan fails on any fixed HIGH or
